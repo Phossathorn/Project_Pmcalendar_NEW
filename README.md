@@ -10,4 +10,4 @@ This project has been reset and initialized with a clean structure.
 
 ## Quick start (XAMPP)
 1. Point Apache to this folder or keep it under htdocs.
-2. Open http://localhost/pm_project/public/
+2. Open http://localhost/pm_project/public/# Project_Pmcalendar_NEW
