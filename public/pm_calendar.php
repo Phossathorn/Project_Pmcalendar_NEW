@@ -273,6 +273,21 @@ function cycleLabel(string $cycle): string
     };
 }
 
+function scheduleStatusLabel(string $status): string
+{
+    $status = strtoupper(trim($status));
+
+    return match ($status) {
+        'PENDING' => 'รอดำเนินการ',
+        'DONE' => 'ซ่อมบำรุงเรียบร้อย',
+        'DELAY' => 'รอชิ้นส่วน/เลื่อนงาน',
+        'CANCEL_REQUESTED' => 'รออนุมัติยกเลิก',
+        'CANCEL' => 'ยกเลิกงานซ่อมบำรุง',
+        'PLANNED' => 'วางแผนแล้ว',
+        default => $status,
+    };
+}
+
 function monthYearLabel(?string $dateValue, array $monthNames): string
 {
     $dateValue = trim((string) $dateValue);
@@ -292,17 +307,44 @@ function scheduleMonthLabel(int $year, int $month, array $monthNames): string
     return sprintf('%02d/%04d', $month, $year);
 }
 
-function nextPlanLabel(?string $cycle, ?string $year, ?string $month): string
+function nextPlanLabel(
+    ?string $cycle,
+    ?string $year,
+    ?string $month,
+    ?string $currentCycle = null,
+    ?string $currentYear = null,
+    ?string $currentMonth = null
+): string
 {
     $cycle = trim((string) $cycle);
     $year = (int) $year;
     $month = (int) $month;
 
-    if ($cycle === '' || $year <= 0 || $month <= 0) {
+    if ($cycle !== '' && $year > 0 && $month > 0) {
+        return scheduleMonthLabel($year, $month, []) . ' (' . $cycle . ')';
+    }
+
+    $currentCycle = trim((string) $currentCycle);
+    $currentYear = (int) $currentYear;
+    $currentMonth = (int) $currentMonth;
+    $stepByCycle = [
+        '1M' => 1,
+        '3M' => 3,
+        '6M' => 6,
+        '1Y' => 12,
+    ];
+    $step = $stepByCycle[$currentCycle] ?? 0;
+
+    if ($step <= 0 || $currentYear <= 0 || $currentMonth <= 0 || $currentMonth > 12) {
         return '-';
     }
 
-    return scheduleMonthLabel($year, $month, []) . ' (' . $cycle . ')';
+    $currentMonthIndex = ($currentYear * 12) + ($currentMonth - 1);
+    $nextMonthIndex = $currentMonthIndex + $step;
+    $fallbackYear = intdiv($nextMonthIndex, 12);
+    $fallbackMonth = ($nextMonthIndex % 12) + 1;
+
+    return scheduleMonthLabel($fallbackYear, $fallbackMonth, []) . ' (' . $currentCycle . ')';
 }
 
 function exportUrl(array $filters, string $format): string
@@ -373,8 +415,15 @@ if ($exportFormat !== '' && $error === null) {
             (string) ($row['priority_level'] ?? '-'),
             (string) $row['planned_cycle'],
             thaiDateLabel((string) ($row['last_maintenance_date'] ?? '-')),
-            nextPlanLabel((string) ($row['next_plan_cycle'] ?? ''), (string) ($row['next_plan_year'] ?? ''), (string) ($row['next_plan_month'] ?? '')),
-            (string) $row['status'],
+            nextPlanLabel(
+                (string) ($row['next_plan_cycle'] ?? ''),
+                (string) ($row['next_plan_year'] ?? ''),
+                (string) ($row['next_plan_month'] ?? ''),
+                (string) ($row['planned_cycle'] ?? ''),
+                (string) ($row['plan_year'] ?? ''),
+                (string) ($row['plan_month'] ?? '')
+            ),
+            scheduleStatusLabel((string) ($row['status'] ?? '')),
         ];
     }
 
@@ -535,9 +584,9 @@ if ($exportFormat !== '' && $error === null) {
                             <?php if ($cellIndex === 9): ?>
                                 <?php
                                 $statusClass = match ((string) $cell) {
-                                    'DONE' => 'done',
-                                    'PENDING' => 'pending',
-                                    'DELAY' => 'delay',
+                                    'DONE', 'ซ่อมบำรุงเรียบร้อย' => 'done',
+                                    'PENDING', 'รอดำเนินการ' => 'pending',
+                                    'DELAY', 'รอชิ้นส่วน/เลื่อนงาน' => 'delay',
                                     default => 'default',
                                 };
                                 ?>
@@ -688,7 +737,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                     <div class="download-menu-list">
                                         <a href="<?= h(exportUrl($filters, 'excel')) ?>">Excel (.xlsx)</a>
                                         <a href="<?= h(exportUrl($filters, 'csv')) ?>">CSV (.csv)</a>
-                                        <a href="<?= h(exportUrl($filters, 'pdf')) ?>">PDF</a>
+                                        <a href="<?= h(exportUrl($filters, 'pdf')) ?>" target="_blank" rel="noopener noreferrer">PDF</a>
                                     </div>
                                 </details>
                                 <a href="pm_calendar.php">ล้างค่า</a>
@@ -730,11 +779,18 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                             <td><span class="chip <?= h($priorityClass) ?>"><?= h((string) ($row['priority_level'] ?? '-')) ?></span></td>
                                             <td><?= h((string) $row['planned_cycle']) ?></td>
                                             <td><?= h(thaiDateLabel((string) ($row['last_maintenance_date'] ?? '-'))) ?></td>
-                                            <td class="next-cycle-col"><?= h(nextPlanLabel((string) ($row['next_plan_cycle'] ?? ''), (string) ($row['next_plan_year'] ?? ''), (string) ($row['next_plan_month'] ?? ''))) ?></td>
-                                            <td><?= h((string) $row['status']) ?></td>
+                                            <td class="next-cycle-col"><?= h(nextPlanLabel(
+                                                (string) ($row['next_plan_cycle'] ?? ''),
+                                                (string) ($row['next_plan_year'] ?? ''),
+                                                (string) ($row['next_plan_month'] ?? ''),
+                                                (string) ($row['planned_cycle'] ?? ''),
+                                                (string) ($row['plan_year'] ?? ''),
+                                                (string) ($row['plan_month'] ?? '')
+                                            )) ?></td>
+                                            <td><?= h(scheduleStatusLabel((string) ($row['status'] ?? ''))) ?></td>
                                             <td>
-                                                <a class="chip chip-area" href="pm_task.php?schedule_id=<?= (int) $row['schedule_id'] ?><?= $accountRole === 'Manager' ? '&view=1' : '' ?>">
-                                                    <?= $accountRole === 'Manager' ? 'ดูงาน' : 'บันทึกงาน' ?>
+                                                <a class="chip chip-area" href="pm_task.php?schedule_id=<?= (int) $row['schedule_id'] ?><?= in_array($accountRole, ['Manager', 'Leader'], true) ? '&view=1' : '' ?>">
+                                                    <?= in_array($accountRole, ['Manager', 'Leader'], true) ? 'ดูงาน' : 'บันทึกงาน' ?>
                                                 </a>
                                             </td>
                                         </tr>

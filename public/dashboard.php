@@ -17,6 +17,10 @@ if ($accountRole === '') {
     $accountRole = $user['role'] ?? 'Technician';
     $_SESSION['role'] = $accountRole;
 }
+if ($accountRole === 'Technician') {
+    header('Location: pm_calendar.php');
+    exit;
+}
 $accountInitial = 'U';
 if (preg_match('/[\p{L}\p{N}]/u', $accountName, $m) === 1) {
     $accountInitial = strtoupper((string) $m[0]);
@@ -34,11 +38,36 @@ $monthlyMachineCount = array_fill(1, 12, null);
 $annualCompleteRate = [];
 $availableYears = [];
 $cancelRequestCount = 0;
+$statusInsights = [
+    'PENDING' => [
+        'label' => 'รอดำเนินการ',
+        'count' => 0,
+        'items' => [],
+        'machines' => [],
+        'description' => 'จำนวนครั้งที่มีการเลือกสถานะรอดำเนินการตอนบันทึกงาน',
+    ],
+    'DELAY' => [
+        'label' => 'รอพาร์ท',
+        'count' => 0,
+        'items' => [],
+        'machines' => [],
+        'description' => 'จำนวนครั้งที่มีการเลือกสถานะรอชิ้นส่วน/เลื่อนงานตอนบันทึกงาน',
+    ],
+];
 
 $monthNames = [
-    1 => 'มกราคม', 2 => 'กุมภาพันธ์', 3 => 'มีนาคม', 4 => 'เมษายน',
-    5 => 'พฤษภาคม', 6 => 'มิถุนายน', 7 => 'กรกฎาคม', 8 => 'สิงหาคม',
-    9 => 'กันยายน', 10 => 'ตุลาคม', 11 => 'พฤศจิกายน', 12 => 'ธันวาคม',
+    1 => 'มกราคม',
+    2 => 'กุมภาพันธ์',
+    3 => 'มีนาคม',
+    4 => 'เมษายน',
+    5 => 'พฤษภาคม',
+    6 => 'มิถุนายน',
+    7 => 'กรกฎาคม',
+    8 => 'สิงหาคม',
+    9 => 'กันยายน',
+    10 => 'ตุลาคม',
+    11 => 'พฤศจิกายน',
+    12 => 'ธันวาคม',
 ];
 
 $today = new DateTimeImmutable('today');
@@ -90,6 +119,26 @@ function monthInDateRange(int $year, int $month, ?DateTimeImmutable $fromDate, ?
 function h(string $value): string
 {
     return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+}
+
+function dashboardUrl(array $state, array $extra = []): string
+{
+    $query = [
+        'year' => $state['year'],
+        'month' => $state['month'],
+        'from_date' => $state['from_date'],
+        'to_date' => $state['to_date'],
+    ];
+
+    foreach ($extra as $key => $value) {
+        if ($value === null || $value === '') {
+            unset($query[$key]);
+            continue;
+        }
+        $query[$key] = $value;
+    }
+
+    return 'dashboard.php?' . http_build_query($query);
 }
 
 try {
@@ -200,6 +249,42 @@ try {
             ? round(($doneSum / $taskSum) * 100, 1)
             : 0.0;
     }
+
+    $statusSql = "SELECT
+            r.action_status,
+            r.performed_date,
+            r.technician,
+            s.plan_month,
+            m.machine_code,
+            m.machine_name,
+            m.area
+        FROM pm_records_v2 r
+        JOIN pm_schedules s ON s.schedule_id = r.schedule_id
+        JOIN pm_programs pg ON pg.program_id = s.program_id
+        JOIN machines m ON m.machine_id = pg.machine_id
+        WHERE s.plan_year = :year
+          AND r.action_status IN ('PENDING', 'DELAY'){$dateSql}";
+    $statusParams = array_merge(['year' => $filterYear], $dateParams);
+    if ($filterMonth > 0) {
+        $statusSql .= ' AND s.plan_month = :month';
+        $statusParams['month'] = $filterMonth;
+    }
+    $statusSql .= ' ORDER BY FIELD(r.action_status, \'PENDING\', \'DELAY\'), s.plan_month ASC, m.machine_code ASC, r.record_id DESC';
+    $statusStmt = $pdo->prepare($statusSql);
+    $statusStmt->execute($statusParams);
+    foreach ($statusStmt->fetchAll() as $statusRow) {
+        $statusCode = (string) ($statusRow['action_status'] ?? '');
+        if (!isset($statusInsights[$statusCode])) {
+            continue;
+        }
+
+        $statusInsights[$statusCode]['count']++;
+        $machineCode = (string) ($statusRow['machine_code'] ?? '');
+        if ($machineCode !== '') {
+            $statusInsights[$statusCode]['machines'][$machineCode] = true;
+        }
+        $statusInsights[$statusCode]['items'][] = $statusRow;
+    }
 } catch (Throwable $e) {
     $error = $e->getMessage();
 }
@@ -309,10 +394,10 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                 </section>
 
                 <section class="kpi-grid">
-                    <article class="kpi-card">
-                        <span>จำนวนเครื่องจักรตามแผน</span>
+                    <article class="kpi-card kpi-card-primary">
+                        <span>จำนวนเครื่องจักรตามแผนปี <?= $filterYear ?></span>
                         <strong><?= $totalPlanned ?></strong>
-                        <small>รวมตามตัวกรองที่เลือก</small>
+                        <small>รวมตามตัวกรองที่เลือกในปีนี้</small>
                     </article>
                     <article class="kpi-card">
                         <span>อัตราปิดงานเฉลี่ย</span>
@@ -324,6 +409,22 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                         <strong><?= h($peakMonth) ?></strong>
                         <small>ดูจากอัตราปิดงานรายเดือน</small>
                     </article>
+                    <?php foreach ($statusInsights as $statusCode => $statusMeta): ?>
+                        <?php
+                        $machineTotal = count($statusMeta['machines']);
+                        ?>
+                        <article class="status-card status-card-<?= strtolower($statusCode) ?>">
+                            <div class="status-card-head">
+                                <div>
+                                    <span class="status-card-label"><?= h($statusMeta['label']) ?></span>
+                                    <p><?= h($statusMeta['description']) ?></p>
+                                </div>
+                                <button type="button" class="status-card-link" data-modal-target="status-modal-<?= h($statusCode) ?>">ดูรายการ</button>
+                            </div>
+                            <strong><?= (int) $statusMeta['count'] ?></strong>
+                            <small>พบ <?= $machineTotal ?> เครื่องที่มีการเลือกสถานะนี้</small>
+                        </article>
+                    <?php endforeach; ?>
                 </section>
 
                 <section class="charts-grid">
@@ -335,15 +436,63 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                         <h3>จำนวนเครื่องจักรตามแผนรายเดือน (ปี <?= $filterYear ?>)</h3>
                         <canvas id="monthlyMachineCountChart"></canvas>
                     </article>
-                    <article class="panel chart wide" id="annual-report">
-                        <h3>อัตราการปิดงานรายปี</h3>
-                        <canvas id="annualPercentChart"></canvas>
-                    </article>
                 </section>
             <?php endif; ?>
         </section>
     </div>
 </main>
+
+<?php if ($error === null): ?>
+    <?php foreach ($statusInsights as $statusCode => $statusMeta): ?>
+        <div class="status-modal" id="status-modal-<?= h($statusCode) ?>" hidden>
+            <div class="status-modal-backdrop" data-modal-close></div>
+            <div class="status-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="status-modal-title-<?= h($statusCode) ?>">
+                <div class="status-modal-head">
+                    <div>
+                        <h3 id="status-modal-title-<?= h($statusCode) ?>">รายการเครื่องสถานะ <?= h($statusMeta['label']) ?></h3>
+                        <p>พบการเลือกสถานะนี้ <?= (int) $statusMeta['count'] ?> ครั้ง จาก <?= count($statusMeta['machines']) ?> เครื่อง</p>
+                    </div>
+                    <button type="button" class="status-modal-close" aria-label="ปิดหน้าต่าง" data-modal-close>&times;</button>
+                </div>
+
+                <div class="status-detail-table-wrap">
+                    <table class="status-detail-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>เดือนแผน</th>
+                                <th>รหัสเครื่อง</th>
+                                <th>ชื่อเครื่อง</th>
+                                <th>พื้นที่</th>
+                                <th>วันที่บันทึก</th>
+                                <th>ช่างผู้ทำ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (count($statusMeta['items']) === 0): ?>
+                                <tr>
+                                    <td colspan="7">ไม่พบรายการสำหรับสถานะนี้</td>
+                                </tr>
+                            <?php else: ?>
+                                <?php foreach ($statusMeta['items'] as $index => $item): ?>
+                                    <tr>
+                                        <td><?= $index + 1 ?></td>
+                                        <td><?= h(monthLabel((int) ($item['plan_month'] ?? 0), $monthNames)) ?></td>
+                                        <td><strong><?= h((string) ($item['machine_code'] ?? '')) ?></strong></td>
+                                        <td><?= h((string) ($item['machine_name'] ?? '')) ?></td>
+                                        <td><?= h((string) ($item['area'] ?? '-')) ?></td>
+                                        <td><?= h((string) ($item['performed_date'] ?? '-')) ?></td>
+                                        <td><?= h((string) ($item['technician'] ?? '-')) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    <?php endforeach; ?>
+<?php endif; ?>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
 <script>
@@ -371,11 +520,43 @@ $sidebarCancelRequestCount = $cancelRequestCount;
 
     const countScale = {
         beginAtZero: true,
+        max: 70,
         ticks: {
             color: axisColor,
             precision: 0
         },
         grid: { color: gridColor }
+    };
+
+    const horizontalBarValueLabels = {
+        id: 'horizontalBarValueLabels',
+        afterDatasetsDraw(chart) {
+            const { ctx } = chart;
+            ctx.save();
+            ctx.fillStyle = axisColor;
+            ctx.font = '600 12px Tahoma, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+
+            chart.data.datasets.forEach((dataset, datasetIndex) => {
+                const meta = chart.getDatasetMeta(datasetIndex);
+                meta.data.forEach((bar, index) => {
+                    const rawValue = dataset.data[index];
+                    if (rawValue === null || rawValue === undefined || rawValue === '') {
+                        return;
+                    }
+
+                    const value = Number(rawValue);
+                    if (!Number.isFinite(value)) {
+                        return;
+                    }
+
+                    ctx.fillText(String(value), bar.x + 8, bar.y);
+                });
+            });
+
+            ctx.restore();
+        }
     };
 
     new Chart(document.getElementById('monthlyPercentChart'), {
@@ -411,64 +592,78 @@ $sidebarCancelRequestCount = $cancelRequestCount;
     });
 
     new Chart(document.getElementById('monthlyMachineCountChart'), {
-        type: 'line',
+        type: 'bar',
         data: {
             labels: chartData.machines.labels,
             datasets: [{
                 label: 'จำนวนเครื่องจักร',
                 data: chartData.machines.values,
-                borderColor: '#0369a1',
-                backgroundColor: 'rgba(14, 165, 233, 0.20)',
-                pointBackgroundColor: '#075985',
-                pointRadius: 4,
-                pointHoverRadius: 6,
-                tension: 0.3,
-                fill: true
+                borderColor: chartData.machines.labels.map((_, index) => index % 2 === 0 ? '#b91c1c' : '#9ca3af'),
+                backgroundColor: chartData.machines.labels.map((_, index) => index % 2 === 0 ? 'rgba(185, 28, 28, 0.78)' : 'rgba(156, 163, 175, 0.78)'),
+                borderWidth: 1,
+                borderRadius: 8,
+                barThickness: 18
             }]
         },
         options: {
             ...commonOptions,
+            indexAxis: 'y',
             plugins: {
                 ...commonOptions.plugins,
                 tooltip: {
                     callbacks: {
-                        label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y ?? ctx.parsed} เครื่อง`
+                        label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.x ?? ctx.parsed} เครื่อง`
                     }
                 }
             },
             scales: {
-                x: { ticks: { color: axisColor }, grid: { display: false } },
-                y: countScale
+                x: countScale,
+                y: { ticks: { color: axisColor }, grid: { display: false } }
             }
-        }
+        },
+        plugins: [horizontalBarValueLabels]
     });
 
-    new Chart(document.getElementById('annualPercentChart'), {
-        type: 'bar',
-        data: {
-            labels: chartData.annual.labels,
-            datasets: [{
-                label: 'อัตราปิดงานรายปี',
-                data: chartData.annual.values,
-                borderRadius: 10,
-                backgroundColor: 'rgba(22, 163, 74, 0.75)'
-            }]
-        },
-        options: {
-            ...commonOptions,
-            plugins: {
-                ...commonOptions.plugins,
-                tooltip: {
-                    callbacks: {
-                        label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y ?? ctx.parsed}%`
-                    }
-                }
-            },
-            scales: {
-                x: { ticks: { color: axisColor }, grid: { display: false } },
-                y: percentScale
-            }
+    const statusModals = Array.from(document.querySelectorAll('.status-modal'));
+    const openStatusModal = (modal) => {
+        if (!modal) {
+            return;
         }
+        modal.hidden = false;
+        document.body.classList.add('modal-open');
+    };
+    const closeStatusModal = (modal) => {
+        if (!modal) {
+            return;
+        }
+        modal.hidden = true;
+        if (statusModals.every((item) => item.hidden)) {
+            document.body.classList.remove('modal-open');
+        }
+    };
+
+    document.querySelectorAll('[data-modal-target]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const modalId = button.getAttribute('data-modal-target');
+            openStatusModal(document.getElementById(modalId));
+        });
+    });
+
+    statusModals.forEach((modal) => {
+        modal.querySelectorAll('[data-modal-close]').forEach((element) => {
+            element.addEventListener('click', () => closeStatusModal(modal));
+        });
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') {
+            return;
+        }
+        statusModals.forEach((modal) => {
+            if (!modal.hidden) {
+                closeStatusModal(modal);
+            }
+        });
     });
 </script>
 </body>

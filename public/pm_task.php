@@ -8,6 +8,7 @@ if (($_SESSION['authenticated'] ?? false) !== true) {
     exit;
 }
 require_once __DIR__ . '/../src/UserStore.php';
+require_once __DIR__ . '/../src/AuditLogger.php';
 
 $accountName = trim((string) ($_SESSION['full_name'] ?? $_SESSION['username'] ?? 'ผู้ใช้'));
 $accountPhoto = trim((string) ($_SESSION['avatar_url'] ?? ''));
@@ -40,9 +41,11 @@ $schedule = null;
 $history = [];
 $isAdmin = $accountRole === 'admin';
 $isManager = $accountRole === 'Manager';
+$isLeader = $accountRole === 'Leader';
+$canManageChecklist = $isAdmin || $isLeader;
 $editRecordId = (int) ($_GET['record_id'] ?? $_POST['record_id'] ?? 0);
 $viewMode = (string) ($_GET['view'] ?? $_POST['view'] ?? '') === '1';
-$isReadOnly = $isManager || $viewMode;
+$isReadOnly = $isManager || $isLeader || $viewMode;
 $editingRecord = null;
 $checklistItems = [];
 $allChecklistItems = [];
@@ -54,6 +57,82 @@ $allowedWorkState = ['OPEN', 'IN_PROGRESS', 'CLOSED'];
 function h(string $value): string
 {
     return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+}
+
+function resolveUserDisplayName(?string $username): string
+{
+    $username = trim((string) $username);
+    if ($username === '') {
+        return '';
+    }
+
+    $user = UserStore::findUser($username);
+    if (is_array($user)) {
+        $displayName = trim((string) ($user['display_name'] ?? ''));
+        if ($displayName !== '') {
+            return $displayName;
+        }
+    }
+
+    return $username;
+}
+
+/**
+ * @param array<string,mixed>|null $before
+ * @param array<string,mixed> $after
+ */
+function pmRecordChangeSummary(?array $before, array $after): string
+{
+    if ($before === null) {
+        $checkCount = is_array($after['checklist'] ?? null) ? count((array) $after['checklist']) : 0;
+        return 'เพิ่มบันทึกงานใหม่: วันที่ ' . (string) ($after['performed_date'] ?? '-')
+            . ', ช่าง ' . (string) ($after['technician'] ?? '-')
+            . ', สถานะ ' . actionStatusLabel((string) ($after['action_status'] ?? '-'))
+            . ', เช็กลิสต์ ' . $checkCount . ' ข้อ';
+    }
+
+    $changes = [];
+    $pairs = [
+        'performed_date' => 'วันที่ทำ PM',
+        'technician' => 'ช่างผู้ทำ',
+        'action_status' => 'สถานะการซ่อมบำรุง',
+        'work_state' => 'สถานะเครื่องจักร',
+        'work_detail' => 'รายละเอียดที่ดำเนินการ',
+        'issue_detail' => 'ปัญหาที่พบ',
+    ];
+    foreach ($pairs as $key => $label) {
+        $old = trim((string) ($before[$key] ?? ''));
+        $new = trim((string) ($after[$key] ?? ''));
+        if ($key === 'action_status') {
+            $old = actionStatusLabel($old);
+            $new = actionStatusLabel($new);
+        } elseif ($key === 'work_state') {
+            $old = machineStateLabel($old);
+            $new = machineStateLabel($new);
+        }
+        if ($old !== $new) {
+            $changes[] = $label . ': "' . ($old !== '' ? $old : '-') . '" -> "' . ($new !== '' ? $new : '-') . '"';
+        }
+    }
+
+    $oldChecklist = json_decode((string) ($before['checklist_json'] ?? '[]'), true);
+    $newChecklist = (array) ($after['checklist'] ?? []);
+    if (!is_array($oldChecklist)) {
+        $oldChecklist = [];
+    }
+    $oldChecklist = array_values(array_map('strval', $oldChecklist));
+    $newChecklist = array_values(array_map('strval', $newChecklist));
+    sort($oldChecklist);
+    sort($newChecklist);
+    if ($oldChecklist !== $newChecklist) {
+        $changes[] = 'เช็กลิสต์: ' . count($oldChecklist) . ' -> ' . count($newChecklist) . ' ข้อ';
+    }
+
+    if (count($changes) === 0) {
+        return 'แก้ไขบันทึกงาน (ไม่มีข้อมูลเปลี่ยนแปลงเชิงเนื้อหา)';
+    }
+
+    return 'แก้ไขบันทึกงาน: ' . implode(' | ', $changes);
 }
 
 function thaiDateLabel(?string $dateValue): string
@@ -204,9 +283,10 @@ SQL;
         }
     }
 
-    if (!$isReadOnly && $isAdmin && ($_POST['form_action'] ?? '') === 'save_checklist') {
+    if ($canManageChecklist && ($_POST['form_action'] ?? '') === 'save_checklist') {
         $titles = $_POST['checklist_title'] ?? [];
         $activeFlags = $_POST['checklist_active'] ?? [];
+        $deleteChecklistId = (int) ($_POST['delete_checklist_id'] ?? 0);
         if (!is_array($titles)) {
             $titles = [];
         }
@@ -218,6 +298,16 @@ SQL;
 
         $pdo->beginTransaction();
         try {
+            if ($deleteChecklistId > 0) {
+                $deleteChecklist = $pdo->prepare(
+                    'DELETE FROM pm_checklist_items WHERE checklist_id = :id'
+                );
+                $deleteChecklist->execute(['id' => $deleteChecklistId]);
+                $pdo->commit();
+                header('Location: pm_task.php?schedule_id=' . $scheduleId . '&checklist_deleted=1');
+                exit;
+            }
+
             $updateChecklist = $pdo->prepare(
                 'UPDATE pm_checklist_items
                  SET title = :title, is_active = :is_active
@@ -566,6 +656,18 @@ SQL;
             $checklistJson = '[]';
         }
 
+        $auditBefore = $editRecordId > 0 && is_array($editingRecord) ? $editingRecord : null;
+        $auditAfter = [
+            'performed_date' => $performedDate,
+            'technician' => $technician,
+            'action_status' => $actionStatus,
+            'work_state' => $workState,
+            'work_detail' => $workDetail,
+            'issue_detail' => $issueDetail,
+            'checklist' => $selectedTitles,
+        ];
+        $auditRecordId = $editRecordId;
+
         $pdo->beginTransaction();
         try {
             if ($editRecordId > 0) {
@@ -577,7 +679,8 @@ SQL;
                          work_state = :work_state,
                          checklist_json = :checklist_json,
                          work_detail = :work_detail,
-                         issue_detail = :issue_detail
+                         issue_detail = :issue_detail,
+                         created_by = :created_by
                      WHERE record_id = :record_id
                        AND schedule_id = :schedule_id'
                 );
@@ -589,6 +692,7 @@ SQL;
                     'checklist_json' => $checklistJson,
                     'work_detail' => $workDetail === '' ? null : $workDetail,
                     'issue_detail' => $issueDetail === '' ? null : $issueDetail,
+                    'created_by' => (string) ($_SESSION['username'] ?? 'system'),
                     'record_id' => $editRecordId,
                     'schedule_id' => $scheduleId,
                 ]);
@@ -610,6 +714,7 @@ SQL;
                     'issue_detail' => $issueDetail === '' ? null : $issueDetail,
                     'created_by' => (string) ($_SESSION['username'] ?? 'system'),
                 ]);
+                $auditRecordId = (int) $pdo->lastInsertId();
             }
 
             $scheduleStatus = resolveScheduleStatus($pdo, $scheduleId);
@@ -636,6 +741,16 @@ SQL;
             ]);
 
             $pdo->commit();
+            AuditLogger::logPmRecord(
+                $editRecordId > 0 ? 'UPDATE' : 'CREATE',
+                (string) ($_SESSION['username'] ?? 'system'),
+                (string) ($_SESSION['full_name'] ?? ''),
+                (string) ($schedule['machine_code'] ?? ''),
+                (string) ($schedule['machine_name'] ?? ''),
+                $scheduleId,
+                (int) $auditRecordId,
+                pmRecordChangeSummary($auditBefore, $auditAfter)
+            );
             $flash = ($isAdmin && $editRecordId > 0) ? 'updated=1' : 'saved=1';
             header('Location: pm_task.php?schedule_id=' . $scheduleId . '&' . $flash);
             exit;
@@ -665,6 +780,9 @@ SQL;
     if (isset($_GET['checklist_saved'])) {
         $message = 'บันทึกรายการหัวข้อเช็กลิสต์เรียบร้อยแล้ว';
     }
+    if (isset($_GET['checklist_deleted'])) {
+        $message = 'ลบหัวข้อเช็กลิสต์เรียบร้อยแล้ว';
+    }
 
     $loadSchedule->execute(['id' => $scheduleId]);
     $schedule = $loadSchedule->fetch();
@@ -688,6 +806,10 @@ SQL;
     );
     $loadHistory->execute(['id' => $scheduleId]);
     $history = $loadHistory->fetchAll();
+    foreach ($history as &$historyItem) {
+        $historyItem['created_by_name'] = resolveUserDisplayName((string) ($historyItem['created_by'] ?? ''));
+    }
+    unset($historyItem);
     if ($isReadOnly && $editingRecord === null && count($history) > 0) {
         $editingRecord = $history[0];
     }
@@ -899,7 +1021,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                             <?php endif; ?>
                         </section>
 
-                        <?php if ($isAdmin): ?>
+                        <?php if ($canManageChecklist): ?>
                         <section class="card">
                             <h3>จัดการหัวข้อเช็กลิสต์ (Admin)</h3>
                             <form method="post">
@@ -911,6 +1033,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                             <th>#</th>
                                             <th>หัวข้อ</th>
                                             <th>ใช้งาน</th>
+                                            <th>ลบ</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -923,10 +1046,14 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                                 <td>
                                                     <input type="checkbox" name="checklist_active[<?= (int) $item['checklist_id'] ?>]" value="1"<?= ((int) $item['is_active']) === 1 ? ' checked' : '' ?>>
                                                 </td>
+                                                <td>
+                                                    <button type="submit" name="delete_checklist_id" value="<?= (int) $item['checklist_id'] ?>" onclick="return confirm('ยืนยันลบหัวข้อเช็กลิสต์นี้?');" title="ลบหัวข้อ" style="padding:4px 8px;line-height:1;">&#128465;</button>
+                                                </td>
                                             </tr>
                                         <?php endforeach; ?>
                                         <tr>
                                             <td>+</td>
+                                            <td><input type="text" name="new_checklist_title" placeholder="เพิ่มหัวข้อใหม่..." style="width:100%;"></td>
                                             <td><input type="text" name="new_checklist_title" placeholder="เพิ่มหัวข้อใหม่..." style="width:100%;"></td>
                                             <td>ใหม่</td>
                                         </tr>
@@ -976,7 +1103,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                                 <td><?= h(machineStateLabel((string) $item['work_state'])) ?></td>
                                                 <td><?= h(implode(', ', array_map('strval', $checks))) ?></td>
                                                 <td><?= h((string) ($item['issue_detail'] ?? '')) ?></td>
-                                                <td><?= h((string) ($item['created_by'] ?? '')) ?></td>
+                                                <td><?= h((string) ($item['created_by_name'] ?? $item['created_by'] ?? '')) ?></td>
                                                 <?php if ($isAdmin): ?>
                                                     <td><a href="pm_task.php?schedule_id=<?= (int) $schedule['schedule_id'] ?>&record_id=<?= (int) $item['record_id'] ?>">แก้ไข</a></td>
                                                 <?php endif; ?>
@@ -991,5 +1118,31 @@ $sidebarCancelRequestCount = $cancelRequestCount;
             </section>
         </div>
     </main>
+    <script>
+        (function () {
+            var addInput = document.querySelector('input[name="new_checklist_title"]');
+            if (!addInput) {
+                return;
+            }
+
+            var addRow = addInput.closest('tr');
+            if (!addRow || addRow.children.length < 4) {
+                return;
+            }
+
+            var cells = addRow.children;
+            var titleCell = cells[1];
+            var statusCell = cells[2];
+            var deleteCell = cells[3];
+
+            // Keep add input in "หัวข้อ" column and normalize the trailing columns.
+            if (!titleCell.querySelector('input[name="new_checklist_title"]')) {
+                titleCell.innerHTML = '';
+                titleCell.appendChild(addInput);
+            }
+            statusCell.textContent = 'ใหม่';
+            deleteCell.textContent = '-';
+        })();
+    </script>
 </body>
 </html>

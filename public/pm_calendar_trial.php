@@ -439,8 +439,8 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                             <td class="next-cycle-col"><?= h(nextPlanLabel((string) ($row['next_plan_cycle'] ?? ''), (string) ($row['next_plan_year'] ?? ''), (string) ($row['next_plan_month'] ?? ''))) ?></td>
                                             <td><?= h((string) $row['status']) ?></td>
                                             <td>
-                                                <a class="chip chip-area" href="pm_task.php?schedule_id=<?= (int) $row['schedule_id'] ?><?= $accountRole === 'Manager' ? '&view=1' : '' ?>">
-                                                    <?= $accountRole === 'Manager' ? 'ดูงาน' : 'บันทึกงาน' ?>
+                                                <a class="chip chip-area" href="pm_task.php?schedule_id=<?= (int) $row['schedule_id'] ?><?= in_array($accountRole, ['Manager', 'Leader'], true) ? '&view=1' : '' ?>">
+                                                    <?= in_array($accountRole, ['Manager', 'Leader'], true) ? 'ดูงาน' : 'บันทึกงาน' ?>
                                                 </a>
                                             </td>
                                         </tr>

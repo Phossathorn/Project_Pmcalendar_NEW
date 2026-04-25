@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 session_start();
 require_once __DIR__ . '/../src/UserStore.php';
+require_once __DIR__ . '/../src/AuditLogger.php';
 
 $error = null;
 
 if (isset($_GET['logout'])) {
+    $logoutUsername = trim((string) ($_SESSION['username'] ?? ''));
+    $logoutDisplayName = trim((string) ($_SESSION['full_name'] ?? ''));
+    if (($logoutUsername !== '') && (($_SESSION['authenticated'] ?? false) === true)) {
+        AuditLogger::logAuth('LOGOUT', $logoutUsername, $logoutDisplayName);
+    }
     $_SESSION = [];
     if (ini_get('session.use_cookies')) {
         $params = session_get_cookie_params();
@@ -19,7 +25,8 @@ if (isset($_GET['logout'])) {
 }
 
 if (($_SESSION['authenticated'] ?? false) === true) {
-    header('Location: dashboard.php');
+    $sessionRole = (string) ($_SESSION['role'] ?? '');
+    header('Location: ' . ($sessionRole === 'Technician' ? 'pm_calendar.php' : 'dashboard.php'));
     exit;
 }
 
@@ -35,7 +42,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['role'] = $user['role'];
         $_SESSION['full_name'] = $user['display_name'] ?? '';
         $_SESSION['avatar_url'] = $user['avatar_url'] ?? '';
-        header('Location: dashboard.php');
+        AuditLogger::logAuth(
+            'LOGIN',
+            (string) $user['username'],
+            (string) ($user['display_name'] ?? '')
+        );
+        $landingPage = ((string) ($user['role'] ?? '') === 'Technician') ? 'pm_calendar.php' : 'dashboard.php';
+        header('Location: ' . $landingPage);
         exit;
     }
 

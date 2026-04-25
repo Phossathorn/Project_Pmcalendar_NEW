@@ -226,10 +226,10 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                 <?php else: ?>
                     <section class="filters" style="margin-bottom:16px;">
                         <div class="filter-grid">
-                            <div><span class="mini-stat done">DONE <?= $summary['done_count'] ?></span></div>
-                            <div><span class="mini-stat delay">DELAY <?= $summary['delay_count'] ?></span></div>
-                            <div><span class="mini-stat pending">PENDING <?= $summary['pending_count'] ?></span></div>
-                            <div><span class="mini-stat requested">REQUEST <?= $summary['requested_count'] ?></span></div>
+                            <div><span class="mini-stat done"><?= h(actionStatusLabel('DONE')) ?> <?= $summary['done_count'] ?></span></div>
+                            <div><span class="mini-stat delay"><?= h(actionStatusLabel('DELAY')) ?> <?= $summary['delay_count'] ?></span></div>
+                            <div><span class="mini-stat pending"><?= h(actionStatusLabel('PENDING')) ?> <?= $summary['pending_count'] ?></span></div>
+                            <div><span class="mini-stat requested"><?= h(actionStatusLabel('CANCEL_REQUESTED')) ?> <?= $summary['requested_count'] ?></span></div>
                         </div>
                     </section>
                     <section class="filters">
@@ -296,7 +296,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                             <td><?= h($checkText) ?></td>
                                             <td><?= h((string) ($row['issue_detail'] ?? '')) ?></td>
                                             <td>
-                                                <?php if ($accountRole === 'Manager'): ?>
+                                                <?php if (in_array($accountRole, ['Manager', 'Leader'], true)): ?>
                                                     <a class="chip chip-area" href="pm_task.php?schedule_id=<?= (int) $row['schedule_id'] ?>&record_id=<?= (int) $row['record_id'] ?>&view=1">ดู</a>
                                                 <?php else: ?>
                                                     <a class="chip chip-area" href="pm_task.php?schedule_id=<?= (int) $row['schedule_id'] ?>&record_id=<?= (int) $row['record_id'] ?>">เปิด</a>

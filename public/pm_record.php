@@ -30,6 +30,7 @@ $dbPass = '';
 
 $currentYear = (int) date('Y');
 $year = (int) ($_GET['year'] ?? $currentYear);
+$month = (int) ($_GET['month'] ?? 0);
 $q = trim((string) ($_GET['q'] ?? ''));
 $area = (string) ($_GET['area'] ?? '');
 $priority = (string) ($_GET['priority'] ?? '');
@@ -37,6 +38,9 @@ $statusFilter = (string) ($_GET['status'] ?? '');
 
 if ($year < 2000 || $year > 2100) {
     $year = $currentYear;
+}
+if ($month < 0 || $month > 12) {
+    $month = 0;
 }
 
 $rows = [];
@@ -53,6 +57,20 @@ $statusSummary = [
     'PENDING' => 0,
     'CANCEL_REQUESTED' => 0,
     'CANCEL' => 0,
+];
+$monthNames = [
+    1 => 'มกราคม',
+    2 => 'กุมภาพันธ์',
+    3 => 'มีนาคม',
+    4 => 'เมษายน',
+    5 => 'พฤษภาคม',
+    6 => 'มิถุนายน',
+    7 => 'กรกฎาคม',
+    8 => 'สิงหาคม',
+    9 => 'กันยายน',
+    10 => 'ตุลาคม',
+    11 => 'พฤศจิกายน',
+    12 => 'ธันวาคม',
 ];
 
 function h(string $value): string
@@ -160,6 +178,7 @@ try {
                 JOIN pm_programs pg2 ON pg2.program_id = s2.program_id
                 WHERE pg2.machine_id = m.machine_id
                   AND YEAR(r2.performed_date) = :year_cycle
+                  AND (:month_cycle = 0 OR MONTH(r2.performed_date) = :month_cycle)
                 ORDER BY r2.performed_date DESC, r2.record_id DESC
                 LIMIT 1
             ) AS latest_cycle,
@@ -170,6 +189,7 @@ try {
                 JOIN pm_programs pg2 ON pg2.program_id = s2.program_id
                 WHERE pg2.machine_id = m.machine_id
                   AND YEAR(r2.performed_date) = :year_latest
+                  AND (:month_latest = 0 OR MONTH(r2.performed_date) = :month_latest)
                 ORDER BY r2.performed_date DESC, r2.record_id DESC
                 LIMIT 1
             ) AS latest_status,
@@ -180,6 +200,7 @@ try {
                 JOIN pm_programs pp ON pp.program_id = ss.program_id
                 WHERE pp.machine_id = m.machine_id
                   AND YEAR(rr.performed_date) = :year_cancel
+                  AND (:month_cancel = 0 OR MONTH(rr.performed_date) = :month_cancel)
                   AND rr.action_status = 'CANCEL_REQUESTED'
             ) AS pending_cancel_count,
             SUM(CASE WHEN r.action_status = 'DONE' THEN 1 ELSE 0 END) AS done_count,
@@ -190,6 +211,7 @@ try {
         JOIN pm_schedules s ON s.program_id = pg.program_id
         JOIN pm_records_v2 r ON r.schedule_id = s.schedule_id
         WHERE YEAR(r.performed_date) = :year
+          AND (:month = 0 OR MONTH(r.performed_date) = :month)
     SQL;
 
     $params = [
@@ -197,6 +219,10 @@ try {
         'year_latest' => $year,
         'year_cancel' => $year,
         'year_cycle' => $year,
+        'month' => $month,
+        'month_latest' => $month,
+        'month_cancel' => $month,
+        'month_cycle' => $month,
     ];
     if ($q !== '') {
         $sql .= "\n  AND (m.machine_code LIKE :q OR m.machine_name LIKE :q)";
@@ -302,12 +328,12 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                     <?php endif; ?>
                     <section class="filters" style="margin-bottom:16px;">
                         <div class="filter-actions record-status-links">
-                            <a class="<?= $statusFilter === '' ? 'is-active' : '' ?>" href="pm_record.php?year=<?= $year ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>">ทั้งหมด <?= $statusSummary['ALL'] ?></a>
-                            <a class="<?= $statusFilter === 'DONE' ? 'is-active status-link-done' : 'status-link-done' ?>" href="pm_record.php?year=<?= $year ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>&status=DONE">DONE <?= $statusSummary['DONE'] ?></a>
-                            <a class="<?= $statusFilter === 'DELAY' ? 'is-active status-link-delay' : 'status-link-delay' ?>" href="pm_record.php?year=<?= $year ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>&status=DELAY">DELAY <?= $statusSummary['DELAY'] ?></a>
-                            <a class="<?= $statusFilter === 'PENDING' ? 'is-active status-link-pending' : 'status-link-pending' ?>" href="pm_record.php?year=<?= $year ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>&status=PENDING">PENDING <?= $statusSummary['PENDING'] ?></a>
-                            <a class="<?= $statusFilter === 'CANCEL_REQUESTED' ? 'is-active status-link-requested' : 'status-link-requested' ?>" href="pm_record.php?year=<?= $year ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>&status=CANCEL_REQUESTED">REQUEST <?= $statusSummary['CANCEL_REQUESTED'] ?></a>
-                            <a class="<?= $statusFilter === 'CANCEL' ? 'is-active status-link-cancel' : 'status-link-cancel' ?>" href="pm_record.php?year=<?= $year ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>&status=CANCEL">CANCEL <?= $statusSummary['CANCEL'] ?></a>
+                            <a class="<?= $statusFilter === '' ? 'is-active' : '' ?>" href="pm_record.php?year=<?= $year ?>&month=<?= $month ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>">ทั้งหมด <?= $statusSummary['ALL'] ?></a>
+                            <a class="<?= $statusFilter === 'DONE' ? 'is-active status-link-done' : 'status-link-done' ?>" href="pm_record.php?year=<?= $year ?>&month=<?= $month ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>&status=DONE"><?= h(actionStatusLabel('DONE')) ?> <?= $statusSummary['DONE'] ?></a>
+                            <a class="<?= $statusFilter === 'DELAY' ? 'is-active status-link-delay' : 'status-link-delay' ?>" href="pm_record.php?year=<?= $year ?>&month=<?= $month ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>&status=DELAY"><?= h(actionStatusLabel('DELAY')) ?> <?= $statusSummary['DELAY'] ?></a>
+                            <a class="<?= $statusFilter === 'PENDING' ? 'is-active status-link-pending' : 'status-link-pending' ?>" href="pm_record.php?year=<?= $year ?>&month=<?= $month ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>&status=PENDING"><?= h(actionStatusLabel('PENDING')) ?> <?= $statusSummary['PENDING'] ?></a>
+                            <a class="<?= $statusFilter === 'CANCEL_REQUESTED' ? 'is-active status-link-requested' : 'status-link-requested' ?>" href="pm_record.php?year=<?= $year ?>&month=<?= $month ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>&status=CANCEL_REQUESTED"><?= h(actionStatusLabel('CANCEL_REQUESTED')) ?> <?= $statusSummary['CANCEL_REQUESTED'] ?></a>
+                            <a class="<?= $statusFilter === 'CANCEL' ? 'is-active status-link-cancel' : 'status-link-cancel' ?>" href="pm_record.php?year=<?= $year ?>&month=<?= $month ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>&status=CANCEL"><?= h(actionStatusLabel('CANCEL')) ?> <?= $statusSummary['CANCEL'] ?></a>
                         </div>
                     </section>
                     <section class="filters">
@@ -324,6 +350,15 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                                 <option value="<?= $y ?>"<?= $y === $year ? ' selected' : '' ?>><?= $y ?></option>
                                             <?php endforeach; ?>
                                         <?php endif; ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    <span>เดือน</span>
+                                    <select name="month">
+                                        <option value="0"<?= $month === 0 ? ' selected' : '' ?>>ทั้งหมด</option>
+                                        <?php for ($m = 1; $m <= 12; $m++): ?>
+                                            <option value="<?= $m ?>"<?= $month === $m ? ' selected' : '' ?>><?= h((string) ($monthNames[$m] ?? $m)) ?></option>
+                                        <?php endfor; ?>
                                     </select>
                                 </label>
                                 <label>
@@ -393,10 +428,10 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                             <td><?= (int) $row['record_count'] ?></td>
                                             <td>
                                                 <div class="stat-stack">
-                                                    <span class="mini-stat done">DONE <?= (int) $row['done_count'] ?></span>
-                                                    <span class="mini-stat delay">DELAY <?= (int) $row['delay_count'] ?></span>
-                                                    <span class="mini-stat pending">PENDING <?= (int) $row['pending_count'] ?></span>
-                                                    <span class="mini-stat requested">REQUEST <?= (int) $row['pending_cancel_count'] ?></span>
+                                                    <span class="mini-stat done"><?= h(actionStatusLabel('DONE')) ?> <?= (int) $row['done_count'] ?></span>
+                                                    <span class="mini-stat delay"><?= h(actionStatusLabel('DELAY')) ?> <?= (int) $row['delay_count'] ?></span>
+                                                    <span class="mini-stat pending"><?= h(actionStatusLabel('PENDING')) ?> <?= (int) $row['pending_count'] ?></span>
+                                                    <span class="mini-stat requested"><?= h(actionStatusLabel('CANCEL_REQUESTED')) ?> <?= (int) $row['pending_cancel_count'] ?></span>
                                                 </div>
                                             </td>
                                             <td><a class="chip chip-area" href="pm_record_machine_detail.php?machine_id=<?= (int) $row['machine_id'] ?>&year=<?= $year ?>">ดูประวัติ</a></td>

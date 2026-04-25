@@ -21,11 +21,14 @@ $navClass = static function (string $navKey) use ($sidebarCurrentNav): string {
     <div class="sidebar-divider"></div>
 
     <nav class="sidebar-nav">
-        <a class="sub-link<?= $navClass('dashboard') ?>" href="dashboard.php">แดชบอร์ด</a>
+        <?php if ($sidebarAccountRole !== 'Technician'): ?>
+            <a class="sub-link<?= $navClass('dashboard') ?>" href="dashboard.php">แดชบอร์ด</a>
+        <?php endif; ?>
         <a class="sub-link<?= $navClass('calenda') ?>" href="calenda.php">รายการเครื่องจักร TEAM PM</a>
         <a class="sub-link<?= $navClass('pm_calendar') ?>" href="pm_calendar.php">PM Calendar</a>
         <a class="sub-link<?= $navClass('pm_record') ?>" href="pm_record.php">PM RECORD</a>
         <?php if ($sidebarAccountRole === 'admin'): ?>
+            <a class="sub-link<?= $navClass('activity_log') ?>" href="activity_log.php">Action LOG</a>
             <a class="sub-link<?= $navClass('cancel_requests') ?>" href="cancel_requests.php">แจ้งเตือนยกเลิก<?= $sidebarCancelRequestCount !== null && $sidebarCancelRequestCount > 0 ? ' (' . $sidebarCancelRequestCount . ')' : '' ?></a>
             <a class="sub-link<?= $navClass('user_management') ?>" href="user_management.php">จัดการผู้ใช้</a>
         <?php endif; ?>
@@ -53,3 +56,4 @@ $navClass = static function (string $navKey) use ($sidebarCurrentNav): string {
         </details>
     </div>
 </aside>
+
