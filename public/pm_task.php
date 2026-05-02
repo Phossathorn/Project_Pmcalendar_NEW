@@ -50,6 +50,7 @@ $editingRecord = null;
 $checklistItems = [];
 $allChecklistItems = [];
 $cancelRequestCount = 0;
+$chatRows = [];
 
 $allowedActionStatus = ['PENDING', 'DONE', 'DELAY', 'CANCEL'];
 $allowedWorkState = ['OPEN', 'IN_PROGRESS', 'CLOSED'];
@@ -176,9 +177,11 @@ function cycleLabel(string $cycle): string
 {
     return match ($cycle) {
         '1M' => 'ทุก 1 เดือน',
+        '2M' => 'ทุก 2 เดือน',
         '3M' => 'ทุก 3 เดือน',
         '6M' => 'ทุก 6 เดือน',
         '1Y' => 'ทุก 1 ปี',
+        '2Y' => 'ทุก 2 ปี',
         default => $cycle,
     };
 }
@@ -200,6 +203,19 @@ function monthYearLabel(?string $dateValue): string
     ];
     $month = (int) $dt->format('n');
     return ($monthNames[$month] ?? (string) $month) . ' ' . $dt->format('Y');
+}
+
+function thaiDateTimeLabel(?string $dateTimeValue): string
+{
+    $dateTimeValue = trim((string) $dateTimeValue);
+    if ($dateTimeValue === '') {
+        return '-';
+    }
+    $dt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $dateTimeValue);
+    if (!$dt instanceof DateTimeImmutable) {
+        return $dateTimeValue;
+    }
+    return $dt->format('d/m/Y H:i');
 }
 
 function resolveScheduleStatus(PDO $pdo, int $scheduleId): string
@@ -262,6 +278,21 @@ CREATE TABLE IF NOT EXISTS pm_checklist_items (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 SQL;
     $pdo->exec($createChecklistTable);
+
+    $createChatTable = <<<'SQL'
+CREATE TABLE IF NOT EXISTS pm_task_messages (
+    message_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    schedule_id BIGINT UNSIGNED NOT NULL,
+    sender_username VARCHAR(120) NOT NULL,
+    sender_display_name VARCHAR(180) NOT NULL DEFAULT '',
+    sender_role VARCHAR(60) NOT NULL DEFAULT '',
+    message_text TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_task_messages_schedule (schedule_id),
+    KEY idx_task_messages_created_at (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+SQL;
+    $pdo->exec($createChatTable);
 
     $checkCount = (int) $pdo->query('SELECT COUNT(*) FROM pm_checklist_items')->fetchColumn();
     if ($checkCount === 0) {
@@ -428,10 +459,36 @@ SQL;
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_action'] ?? 'save_record') !== 'save_checklist') {
+        $formAction = (string) ($_POST['form_action'] ?? 'save_record');
+        if ($formAction === 'send_message') {
+            $chatText = trim((string) ($_POST['chat_text'] ?? ''));
+            if ($chatText === '') {
+                throw new RuntimeException('Please enter a message before sending.');
+            }
+            if (mb_strlen($chatText) > 1000) {
+                throw new RuntimeException('Message too long (max 1000 characters).');
+            }
+
+            $insertMessage = $pdo->prepare(
+                'INSERT INTO pm_task_messages
+                    (schedule_id, sender_username, sender_display_name, sender_role, message_text)
+                 VALUES
+                    (:schedule_id, :sender_username, :sender_display_name, :sender_role, :message_text)'
+            );
+            $insertMessage->execute([
+                'schedule_id' => $scheduleId,
+                'sender_username' => (string) ($_SESSION['username'] ?? 'unknown'),
+                'sender_display_name' => $accountName,
+                'sender_role' => $accountRole,
+                'message_text' => $chatText,
+            ]);
+            header('Location: pm_task.php?schedule_id=' . $scheduleId . '&chat_sent=1');
+            exit;
+        }
+
         if ($isReadOnly) {
             throw new RuntimeException('บัญชีนี้อยู่ในโหมดดูอย่างเดียวสำหรับหน้านี้');
         }
-        $formAction = (string) ($_POST['form_action'] ?? 'save_record');
         if ($formAction === 'request_cancel') {
             if ($editRecordId <= 0) {
                 throw new RuntimeException('ไม่สามารถส่งคำขอยกเลิกได้');
@@ -783,6 +840,9 @@ SQL;
     if (isset($_GET['checklist_deleted'])) {
         $message = 'ลบหัวข้อเช็กลิสต์เรียบร้อยแล้ว';
     }
+    if (isset($_GET['chat_sent'])) {
+        $message = 'Message sent.';
+    }
 
     $loadSchedule->execute(['id' => $scheduleId]);
     $schedule = $loadSchedule->fetch();
@@ -810,6 +870,23 @@ SQL;
         $historyItem['created_by_name'] = resolveUserDisplayName((string) ($historyItem['created_by'] ?? ''));
     }
     unset($historyItem);
+
+    $loadChat = $pdo->prepare(
+        'SELECT
+            message_id,
+            sender_username,
+            sender_display_name,
+            sender_role,
+            message_text,
+            created_at
+         FROM pm_task_messages
+         WHERE schedule_id = :id
+         ORDER BY message_id ASC
+         LIMIT 200'
+    );
+    $loadChat->execute(['id' => $scheduleId]);
+    $chatRows = $loadChat->fetchAll();
+
     if ($isReadOnly && $editingRecord === null && count($history) > 0) {
         $editingRecord = $history[0];
     }
@@ -1021,6 +1098,42 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                             <?php endif; ?>
                         </section>
 
+                        <section class="card">
+                            <h3>Chat with Admin</h3>
+                            <p class="meta">Use this chat for coordination on this PM task.</p>
+                            <div class="chat-box" id="chat-box">
+                                <?php if (count($chatRows) === 0): ?>
+                                    <div class="chat-empty">No messages yet. Start the conversation.</div>
+                                <?php else: ?>
+                                    <?php foreach ($chatRows as $chat): ?>
+                                        <?php
+                                        $senderName = trim((string) ($chat['sender_display_name'] ?? ''));
+                                        if ($senderName === '') {
+                                            $senderName = (string) ($chat['sender_username'] ?? 'Unknown');
+                                        }
+                                        $senderRole = trim((string) ($chat['sender_role'] ?? ''));
+                                        $isMine = (string) ($chat['sender_username'] ?? '') === (string) ($_SESSION['username'] ?? '');
+                                        ?>
+                                        <article class="chat-msg<?= $isMine ? ' mine' : '' ?>">
+                                            <div class="chat-meta">
+                                                <strong><?= h($senderName) ?></strong>
+                                                <span><?= h($senderRole !== '' ? $senderRole : '-') ?> | <?= h(thaiDateTimeLabel((string) ($chat['created_at'] ?? ''))) ?></span>
+                                            </div>
+                                            <div class="chat-bubble"><?= nl2br(h((string) ($chat['message_text'] ?? ''))) ?></div>
+                                        </article>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </div>
+                            <form method="post" class="chat-form">
+                                <input type="hidden" name="schedule_id" value="<?= (int) $schedule['schedule_id'] ?>">
+                                <input type="hidden" name="form_action" value="send_message">
+                                <textarea name="chat_text" rows="3" maxlength="1000" placeholder="Type your message to admin..." required></textarea>
+                                <div class="actions">
+                                    <button type="submit">Send Message</button>
+                                </div>
+                            </form>
+                        </section>
+
                         <?php if ($canManageChecklist): ?>
                         <section class="card">
                             <h3>จัดการหัวข้อเช็กลิสต์ (Admin)</h3>
@@ -1143,6 +1256,16 @@ $sidebarCancelRequestCount = $cancelRequestCount;
             statusCell.textContent = 'ใหม่';
             deleteCell.textContent = '-';
         })();
+
+        (function () {
+            var chatBox = document.getElementById('chat-box');
+            if (chatBox) {
+                chatBox.scrollTop = chatBox.scrollHeight;
+            }
+        })();
     </script>
 </body>
 </html>
+
+
+

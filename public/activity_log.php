@@ -41,9 +41,13 @@ $eventType = (string) ($_GET['event_type'] ?? '');
 $q = trim((string) ($_GET['q'] ?? ''));
 $fromDate = trim((string) ($_GET['from_date'] ?? ''));
 $toDate = trim((string) ($_GET['to_date'] ?? ''));
+$export = strtolower(trim((string) ($_GET['export'] ?? '')));
 
 if (!in_array($eventType, ['', 'AUTH', 'PM_RECORD'], true)) {
     $eventType = '';
+}
+if (!in_array($export, ['', 'excel', 'pdf', 'print'], true)) {
+    $export = '';
 }
 
 function h(string $value): string
@@ -62,6 +66,215 @@ function thaiDateTimeLabel(?string $value): string
         return $raw;
     }
     return $dt->format('d/m/Y H:i:s');
+}
+
+function buildActivityExportFilename(string $type): string
+{
+    return 'activity_log_' . date('Ymd_His') . ($type === 'pdf' ? '.pdf' : '.xls');
+}
+
+function buildExportRows(array $rows): array
+{
+    $result = [];
+    foreach ($rows as $idx => $row) {
+        $displayUser = trim((string) ($row['display_name'] ?? ''));
+        if ($displayUser === '') {
+            $displayUser = (string) ($row['username'] ?? '-');
+        } else {
+            $displayUser .= ' (' . (string) ($row['username'] ?? '-') . ')';
+        }
+
+        $machineLabel = trim((string) ($row['machine_code'] ?? ''));
+        $machineName = trim((string) ($row['machine_name'] ?? ''));
+        if ($machineLabel === '' && $machineName === '') {
+            $machineLabel = '-';
+        } elseif ($machineName !== '') {
+            $machineLabel .= ' - ' . $machineName;
+        }
+
+        $result[] = [
+            'index' => $idx + 1,
+            'created_at' => thaiDateTimeLabel((string) ($row['created_at'] ?? '')),
+            'user' => $displayUser,
+            'status' => (string) ($row['status'] ?? '-'),
+            'machine' => $machineLabel,
+            'action_title' => (string) ($row['action_title'] ?? '-'),
+            'detail_summary' => (string) ($row['detail_summary'] ?? '-'),
+        ];
+    }
+    return $result;
+}
+
+function outputExcel(array $rows): void
+{
+    $exportRows = buildExportRows($rows);
+    header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . buildActivityExportFilename('excel') . '"');
+
+    echo "<html><head><meta charset=\"UTF-8\">";
+    echo "<style>body{font-family:Tahoma,Arial,sans-serif;font-size:12px;color:#111;}h1{margin:0 0 6px 0;font-size:18px;}p{margin:2px 0 10px 0;}table{border-collapse:collapse;width:100%;}th,td{border:1px solid #444;padding:6px;vertical-align:top;}th{background:#e9edf2;text-align:left;}td.num{text-align:center;width:44px;}</style>";
+    echo "</head><body>";
+    echo "<h1>ACTIVITY LOG REPORT</h1>";
+    echo "<p>Generated: " . h(date('Y-m-d H:i:s')) . "</p>";
+    echo "<table>";
+    echo "<tr><th style='width:44px;'>#</th><th style='width:140px;'>Date Time</th><th style='width:180px;'>User</th><th style='width:100px;'>Status</th><th style='width:180px;'>Machine</th><th style='width:170px;'>Action</th><th>Detail</th></tr>";
+    foreach ($exportRows as $item) {
+        echo '<tr>'
+            . '<td class="num">' . (int) $item['index'] . '</td>'
+            . '<td>' . h((string) $item['created_at']) . '</td>'
+            . '<td>' . h((string) $item['user']) . '</td>'
+            . '<td>' . h((string) $item['status']) . '</td>'
+            . '<td>' . h((string) $item['machine']) . '</td>'
+            . '<td>' . h((string) $item['action_title']) . '</td>'
+            . '<td>' . h((string) $item['detail_summary']) . '</td>'
+            . '</tr>';
+    }
+    echo '</table></body></html>';
+}
+
+function pdfText(string $value): string
+{
+    $ascii = @iconv('UTF-8', 'Windows-1252//TRANSLIT//IGNORE', $value);
+    if ($ascii === false) {
+        $ascii = preg_replace('/[^\x20-\x7E]/', '?', $value) ?? '';
+    }
+    return str_replace(['\\', '(', ')'], ['\\\\', '\(', '\)'], $ascii);
+}
+
+function outputPdf(array $rows): void
+{
+    $exportRows = buildExportRows($rows);
+    $lines = [
+        'ACTIVITY LOG EXPORT',
+        'Generated: ' . date('Y-m-d H:i:s'),
+        'Columns: # | Date Time | User | Status | Machine | Action | Detail',
+        str_repeat('-', 160),
+    ];
+    foreach ($exportRows as $item) {
+        $lines[] = mb_substr(sprintf(
+            '%d | %s | %s | %s | %s | %s | %s',
+            (int) $item['index'],
+            (string) $item['created_at'],
+            (string) $item['user'],
+            (string) $item['status'],
+            (string) $item['machine'],
+            (string) $item['action_title'],
+            (string) $item['detail_summary']
+        ), 0, 220);
+    }
+
+    $content = "BT\n/F1 9 Tf\n50 800 Td\n";
+    foreach ($lines as $line) {
+        $content .= '(' . pdfText($line) . ") Tj\n0 -12 Td\n";
+    }
+    $content .= "ET";
+
+    $objects = [];
+    $offsets = [0];
+    $pdf = "%PDF-1.4\n";
+    $objects[] = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+    $objects[] = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+    $objects[] = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>\nendobj\n";
+    $objects[] = "4 0 obj\n<< /Length " . strlen($content) . " >>\nstream\n" . $content . "\nendstream\nendobj\n";
+    $objects[] = "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
+
+    foreach ($objects as $obj) {
+        $offsets[] = strlen($pdf);
+        $pdf .= $obj;
+    }
+    $xrefPos = strlen($pdf);
+    $pdf .= "xref\n0 " . (count($objects) + 1) . "\n";
+    $pdf .= "0000000000 65535 f \n";
+    for ($i = 1; $i <= count($objects); $i++) {
+        $pdf .= str_pad((string) $offsets[$i], 10, '0', STR_PAD_LEFT) . " 00000 n \n";
+    }
+    $pdf .= "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\n";
+    $pdf .= "startxref\n" . $xrefPos . "\n%%EOF";
+
+    header('Content-Type: application/pdf');
+    header('Content-Disposition: attachment; filename="' . buildActivityExportFilename('pdf') . '"');
+    echo $pdf;
+}
+
+function outputPrintView(array $rows, string $eventType, string $fromDate, string $toDate, string $q): void
+{
+    $exportRows = buildExportRows($rows);
+    header('Content-Type: text/html; charset=UTF-8');
+    ?>
+<!doctype html>
+<html lang="th">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ACTIVITY LOG REPORT</title>
+    <style>
+        :root { color-scheme: light; }
+        body { font-family: "TH Sarabun New", Tahoma, Arial, sans-serif; color:#111; margin:24px; }
+        .report-head { border-bottom:2px solid #111; padding-bottom:10px; margin-bottom:14px; }
+        .report-head h1 { margin:0; font-size:28px; letter-spacing:.5px; }
+        .meta { margin-top:8px; font-size:15px; }
+        .meta-row { margin:2px 0; }
+        table { width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed; }
+        th, td { border:1px solid #333; padding:6px 8px; vertical-align:top; }
+        th { background:#f0f2f5; text-align:left; }
+        td.num { text-align:center; width:42px; }
+        td.detail { font-size:12px; line-height:1.35; word-break:break-word; overflow-wrap:anywhere; }
+        .toolbar { margin:0 0 12px 0; }
+        .toolbar button { padding:8px 12px; border:1px solid #444; background:#fff; cursor:pointer; }
+        @media print {
+            .toolbar { display:none; }
+            body { margin:10mm; }
+            @page { size:A4 landscape; margin:10mm; }
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <button type="button" onclick="window.print()">Print / Save as PDF</button>
+    </div>
+    <header class="report-head">
+        <h1>ACTIVITY LOG REPORT</h1>
+        <div class="meta">
+            <div class="meta-row">Generated: <?= h(date('Y-m-d H:i:s')) ?></div>
+            <div class="meta-row">Event Type: <?= h($eventType !== '' ? $eventType : 'ALL') ?></div>
+            <div class="meta-row">Date Range: <?= h($fromDate !== '' ? $fromDate : '-') ?> to <?= h($toDate !== '' ? $toDate : '-') ?></div>
+            <div class="meta-row">Keyword: <?= h($q !== '' ? $q : '-') ?></div>
+            <div class="meta-row">Total Rows: <?= count($exportRows) ?></div>
+        </div>
+    </header>
+    <table>
+        <thead>
+            <tr>
+                <th style="width:42px;">#</th>
+                <th style="width:140px;">Date Time</th>
+                <th style="width:180px;">User</th>
+                <th style="width:90px;">Status</th>
+                <th style="width:170px;">Machine</th>
+                <th style="width:150px;">Action</th>
+                <th style="width:260px;">Detail</th>
+            </tr>
+        </thead>
+        <tbody>
+        <?php if (count($exportRows) === 0): ?>
+            <tr><td colspan="7">No data found.</td></tr>
+        <?php else: ?>
+            <?php foreach ($exportRows as $item): ?>
+            <tr>
+                <td class="num"><?= (int) $item['index'] ?></td>
+                <td><?= h((string) $item['created_at']) ?></td>
+                <td><?= h((string) $item['user']) ?></td>
+                <td><?= h((string) $item['status']) ?></td>
+                <td><?= h((string) $item['machine']) ?></td>
+                <td><?= h((string) $item['action_title']) ?></td>
+                <td class="detail"><?= h(mb_strimwidth((string) $item['detail_summary'], 0, 220, '...')) ?></td>
+            </tr>
+            <?php endforeach; ?>
+        <?php endif; ?>
+        </tbody>
+    </table>
+</body>
+</html>
+<?php
 }
 
 try {
@@ -119,6 +332,18 @@ try {
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $rows = $stmt->fetchAll();
+    if ($export === 'excel') {
+        outputExcel($rows);
+        exit;
+    }
+    if ($export === 'pdf') {
+        outputPdf($rows);
+        exit;
+    }
+    if ($export === 'print') {
+        outputPrintView($rows, $eventType, $fromDate, $toDate, $q);
+        exit;
+    }
 } catch (Throwable $e) {
     $error = $e->getMessage();
 }
@@ -135,7 +360,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Action LOG</title>
+    <title>ACTIVITY LOG</title>
     <link rel="stylesheet" href="assets/css/calenda.css?v=<?= (int) filemtime(__DIR__ . '/assets/css/calenda.css') ?>">
 </head>
 <body>
@@ -148,7 +373,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                 <header class="hero">
                     <div class="hero-main">
                         <p class="eyebrow">PM TEAM</p>
-                        <h1>Action LOG</h1>
+                        <h1>ACTIVITY LOG</h1>
                         <p class="sub">ติดตามการเข้า/ออกระบบ และรายการบันทึกหรือแก้ไขงานเครื่องจักร</p>
                     </div>
                 </header>
@@ -184,8 +409,10 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                 </label>
                             </div>
                             <div class="filter-actions">
-                                <button type="submit">แสดงผล</button>
-                                <a href="activity_log.php">ล้างค่า</a>
+                                <button type="submit">Show</button>
+                                <a href="activity_log.php">Reset</a>
+                                <button type="submit" name="export" value="print" formtarget="_blank">Print View</button>
+                                <button type="submit" name="export" value="excel">Export Excel</button>
                             </div>
                         </form>
                     </section>
@@ -243,3 +470,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
     </main>
 </body>
 </html>
+
+
+
+

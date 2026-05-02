@@ -25,8 +25,7 @@ if (isset($_GET['logout'])) {
 }
 
 if (($_SESSION['authenticated'] ?? false) === true) {
-    $sessionRole = (string) ($_SESSION['role'] ?? '');
-    header('Location: ' . ($sessionRole === 'Technician' ? 'pm_calendar.php' : 'dashboard.php'));
+    header('Location: dashboard.php');
     exit;
 }
 
@@ -47,8 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             (string) $user['username'],
             (string) ($user['display_name'] ?? '')
         );
-        $landingPage = ((string) ($user['role'] ?? '') === 'Technician') ? 'pm_calendar.php' : 'dashboard.php';
-        header('Location: ' . $landingPage);
+        header('Location: dashboard.php');
         exit;
     }
 

@@ -34,7 +34,27 @@ $totalMachines = 0;
 $cancelRequestCount = 0;
 $allowedAreas = [];
 $allowedPriorities = [];
-$allowedCycles = ['1Y', '6M', '3M', '1M'];
+$allowedCycles = ['1M', '2M', '3M', '6M', '1Y', '2Y'];
+$isAdmin = $accountRole === 'admin';
+$adminActionError = null;
+$adminActionSuccess = null;
+$editMachineId = max(0, (int) ($_GET['edit_machine_id'] ?? 0));
+$editMachine = null;
+$openCreateModal = false;
+$monthNames = [
+    1 => 'มกราคม',
+    2 => 'กุมภาพันธ์',
+    3 => 'มีนาคม',
+    4 => 'เมษายน',
+    5 => 'พฤษภาคม',
+    6 => 'มิถุนายน',
+    7 => 'กรกฎาคม',
+    8 => 'สิงหาคม',
+    9 => 'กันยายน',
+    10 => 'ตุลาคม',
+    11 => 'พฤศจิกายน',
+    12 => 'ธันวาคม',
+];
 
 $filters = [
     'q' => trim((string) ($_GET['q'] ?? '')),
@@ -43,12 +63,19 @@ $filters = [
     'cycle' => (string) ($_GET['cycle'] ?? ''),
 ];
 
-if (!in_array($filters['area'], $allowedAreas, true)) {
-    $filters['area'] = '';
+if (!isset($_SESSION['calenda_csrf']) || !is_string($_SESSION['calenda_csrf']) || $_SESSION['calenda_csrf'] === '') {
+    $_SESSION['calenda_csrf'] = bin2hex(random_bytes(16));
 }
-if (!in_array($filters['priority'], $allowedPriorities, true)) {
-    $filters['priority'] = '';
+$csrfToken = (string) $_SESSION['calenda_csrf'];
+
+if (isset($_SESSION['calenda_admin_success']) && is_string($_SESSION['calenda_admin_success'])) {
+    $adminActionSuccess = $_SESSION['calenda_admin_success'];
 }
+if (isset($_SESSION['calenda_admin_error']) && is_string($_SESSION['calenda_admin_error'])) {
+    $adminActionError = $_SESSION['calenda_admin_error'];
+}
+unset($_SESSION['calenda_admin_success'], $_SESSION['calenda_admin_error']);
+
 if (!in_array($filters['cycle'], $allowedCycles, true)) {
     $filters['cycle'] = '';
 }
@@ -62,10 +89,205 @@ try {
     $tblStmt = $pdo->prepare(
         'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :t'
     );
-    foreach (['machines', 'pm_programs', 'pm_schedules', 'pm_records_v2'] as $tableName) {
+    foreach (['machines', 'pm_programs', 'pm_program_months', 'pm_schedules', 'pm_records_v2'] as $tableName) {
         $tblStmt->execute(['t' => $tableName]);
         if ((int) $tblStmt->fetchColumn() === 0) {
             throw new RuntimeException('Normalized PM tables are missing');
+        }
+    }
+
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+        try {
+            if (!$isAdmin) {
+                throw new RuntimeException('เฉพาะผู้ดูแลระบบเท่านั้นที่จัดการเครื่องจักรได้');
+            }
+
+            $postedToken = (string) ($_POST['csrf_token'] ?? '');
+            if (!hash_equals($csrfToken, $postedToken)) {
+                throw new RuntimeException('คำขอไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+            }
+
+            $redirectFilters = [
+                'q' => trim((string) ($_POST['q'] ?? '')),
+                'area' => trim((string) ($_POST['area'] ?? '')),
+                'priority' => trim((string) ($_POST['priority'] ?? '')),
+                'cycle' => trim((string) ($_POST['cycle'] ?? '')),
+            ];
+            $redirectQuery = http_build_query($redirectFilters);
+            $action = (string) ($_POST['machine_action'] ?? '');
+
+            if ($action === 'create') {
+                $machineCode = trim((string) ($_POST['machine_code'] ?? ''));
+                $machineName = trim((string) ($_POST['machine_name'] ?? ''));
+                $area = trim((string) ($_POST['area_name'] ?? ''));
+                $priorityLevel = trim((string) ($_POST['priority_level'] ?? ''));
+                $workInstructionCode = trim((string) ($_POST['work_instruction_code'] ?? ''));
+                $monthCyclesInput = $_POST['month_cycles'] ?? [];
+                $monthsByCycle = [];
+
+                if ($machineCode === '' || $machineName === '' || $area === '') {
+                    throw new RuntimeException('กรุณากรอกรหัสเครื่อง ชื่อเครื่องจักร และพื้นที่ให้ครบ');
+                }
+
+                if (!is_array($monthCyclesInput)) {
+                    throw new RuntimeException('ข้อมูลรอบ PM ไม่ถูกต้อง');
+                }
+                foreach (array_keys($monthNames) as $monthNumber) {
+                    $selectedCycle = trim((string) ($monthCyclesInput[(string) $monthNumber] ?? ''));
+                    if ($selectedCycle === '') {
+                        continue;
+                    }
+                    if (!in_array($selectedCycle, $allowedCycles, true)) {
+                        throw new RuntimeException('พบรอบ PM ที่ไม่ถูกต้อง กรุณาเลือกใหม่');
+                    }
+                    $monthsByCycle[$selectedCycle] ??= [];
+                    $monthsByCycle[$selectedCycle][] = (int) $monthNumber;
+                }
+                if (count($monthsByCycle) === 0) {
+                    throw new RuntimeException('กรุณาเลือกรอบ PM อย่างน้อย 1 เดือน');
+                }
+
+                $intervalByCycle = ['1M' => 1, '2M' => 2, '3M' => 3, '6M' => 6, '1Y' => 12, '2Y' => 24];
+                $currentYear = (int) (new DateTimeImmutable('today'))->format('Y');
+
+                $pdo->beginTransaction();
+                try {
+                    $insertMachineStmt = $pdo->prepare(
+                        'INSERT INTO machines
+                            (machine_code, machine_name, area, rank_code, pm_team, work_instruction_code, is_active)
+                         VALUES
+                            (:machine_code, :machine_name, :area, :rank_code, NULL, :work_instruction_code, 1)'
+                    );
+                    $insertMachineStmt->execute([
+                        'machine_code' => $machineCode,
+                        'machine_name' => $machineName,
+                        'area' => $area,
+                        'rank_code' => $priorityLevel === '' ? null : $priorityLevel,
+                        'work_instruction_code' => $workInstructionCode === '' ? null : $workInstructionCode,
+                    ]);
+                    $machineId = (int) $pdo->lastInsertId();
+
+                    $insertProgramStmt = $pdo->prepare(
+                        'INSERT INTO pm_programs (machine_id, cycle_code, interval_months, program_label, is_active)
+                         VALUES (:machine_id, :cycle_code, :interval_months, :program_label, 1)'
+                    );
+
+                    $insertProgramMonthStmt = $pdo->prepare(
+                        'INSERT INTO pm_program_months (program_id, plan_month, due_day)
+                         VALUES (:program_id, :plan_month, 15)'
+                    );
+                    $insertScheduleStmt = $pdo->prepare(
+                        "INSERT INTO pm_schedules
+                            (program_id, plan_year, plan_month, due_date, schedule_status, source_type)
+                         VALUES
+                            (:program_id, :plan_year, :plan_month, :due_date, 'PLANNED', 'MANUAL')"
+                    );
+
+                    foreach ($monthsByCycle as $cycleCode => $planMonths) {
+                        sort($planMonths);
+                        $insertProgramStmt->execute([
+                            'machine_id' => $machineId,
+                            'cycle_code' => $cycleCode,
+                            'interval_months' => (int) ($intervalByCycle[$cycleCode] ?? 1),
+                            'program_label' => $cycleCode,
+                        ]);
+                        $programId = (int) $pdo->lastInsertId();
+
+                        foreach ($planMonths as $planMonth) {
+                            $insertProgramMonthStmt->execute([
+                                'program_id' => $programId,
+                                'plan_month' => $planMonth,
+                            ]);
+                            $insertScheduleStmt->execute([
+                                'program_id' => $programId,
+                                'plan_year' => $currentYear,
+                                'plan_month' => $planMonth,
+                                'due_date' => sprintf('%04d-%02d-15', $currentYear, $planMonth),
+                            ]);
+                        }
+                    }
+
+                    $pdo->commit();
+                } catch (Throwable $dbError) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    throw $dbError;
+                }
+
+                $_SESSION['calenda_admin_success'] = 'เพิ่มเครื่องจักรเรียบร้อยแล้ว';
+                header('Location: calenda.php' . ($redirectQuery !== '' ? '?' . $redirectQuery : ''));
+                exit;
+            }
+
+            if ($action === 'update') {
+                $machineId = max(0, (int) ($_POST['machine_id'] ?? 0));
+                $machineCode = trim((string) ($_POST['machine_code'] ?? ''));
+                $machineName = trim((string) ($_POST['machine_name'] ?? ''));
+                $area = trim((string) ($_POST['area_name'] ?? ''));
+                $priorityLevel = trim((string) ($_POST['priority_level'] ?? ''));
+                $pmTeam = trim((string) ($_POST['pm_team'] ?? ''));
+                $workInstructionCode = trim((string) ($_POST['work_instruction_code'] ?? ''));
+
+                if ($machineId <= 0 || $machineCode === '' || $machineName === '' || $area === '') {
+                    throw new RuntimeException('ข้อมูลสำหรับแก้ไขไม่ถูกต้อง');
+                }
+
+                $updateMachineStmt = $pdo->prepare(
+                    'UPDATE machines
+                     SET machine_code = :machine_code,
+                         machine_name = :machine_name,
+                         area = :area,
+                         rank_code = :rank_code,
+                         pm_team = :pm_team,
+                         work_instruction_code = :work_instruction_code
+                     WHERE machine_id = :machine_id
+                       AND is_active = 1'
+                );
+                $updateMachineStmt->execute([
+                    'machine_code' => $machineCode,
+                    'machine_name' => $machineName,
+                    'area' => $area,
+                    'rank_code' => $priorityLevel === '' ? null : $priorityLevel,
+                    'pm_team' => $pmTeam === '' ? null : $pmTeam,
+                    'work_instruction_code' => $workInstructionCode === '' ? null : $workInstructionCode,
+                    'machine_id' => $machineId,
+                ]);
+
+                $_SESSION['calenda_admin_success'] = 'แก้ไขข้อมูลเครื่องจักรเรียบร้อยแล้ว';
+                header('Location: calenda.php' . ($redirectQuery !== '' ? '?' . $redirectQuery : ''));
+                exit;
+            }
+
+            if ($action === 'delete') {
+                $machineId = max(0, (int) ($_POST['machine_id'] ?? 0));
+                if ($machineId <= 0) {
+                    throw new RuntimeException('ไม่พบเครื่องจักรที่ต้องการลบ');
+                }
+
+                $deleteMachineStmt = $pdo->prepare(
+                    'UPDATE machines
+                     SET is_active = 0
+                     WHERE machine_id = :machine_id
+                       AND is_active = 1'
+                );
+                $deleteMachineStmt->execute(['machine_id' => $machineId]);
+
+                $_SESSION['calenda_admin_success'] = 'ลบเครื่องจักรเรียบร้อยแล้ว';
+                header('Location: calenda.php' . ($redirectQuery !== '' ? '?' . $redirectQuery : ''));
+                exit;
+            }
+
+            throw new RuntimeException('ไม่พบคำสั่งที่ต้องการทำงาน');
+        } catch (Throwable $actionError) {
+            if ($actionError instanceof PDOException && (string) $actionError->getCode() === '23000') {
+                $adminActionError = 'บันทึกไม่สำเร็จ: รหัสเครื่องนี้มีอยู่แล้วในระบบ';
+            } else {
+                $adminActionError = $actionError->getMessage();
+            }
+            if (($action ?? '') === 'create') {
+                $openCreateModal = true;
+            }
         }
     }
 
@@ -79,6 +301,13 @@ try {
     $cancelRequestCount = (int) $pdo->query(
         "SELECT COUNT(*) FROM pm_records_v2 WHERE action_status = 'CANCEL_REQUESTED'"
     )->fetchColumn();
+
+    if (!in_array($filters['area'], $allowedAreas, true)) {
+        $filters['area'] = '';
+    }
+    if (!in_array($filters['priority'], $allowedPriorities, true)) {
+        $filters['priority'] = '';
+    }
 
     $where = ['m.is_active = 1'];
     $params = [];
@@ -113,6 +342,8 @@ try {
             m.machine_name,
             m.area,
             m.rank_code AS priority_level,
+            m.pm_team,
+            m.work_instruction_code,
             (
                 SELECT MAX(r.performed_date)
                 FROM pm_records_v2 r
@@ -127,7 +358,7 @@ try {
                 JOIN pm_programs pg ON pg.program_id = ps.program_id
                 WHERE pg.machine_id = m.machine_id
                   AND ps.schedule_status NOT IN ('DONE', 'CANCEL')
-                ORDER BY ps.plan_year ASC, ps.plan_month ASC, FIELD(pg.cycle_code, '1M', '3M', '6M', '1Y') ASC
+                ORDER BY ps.plan_year ASC, ps.plan_month ASC, FIELD(pg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y') ASC
                 LIMIT 1
             ) AS next_plan_year,
             (
@@ -136,7 +367,7 @@ try {
                 JOIN pm_programs pg ON pg.program_id = ps.program_id
                 WHERE pg.machine_id = m.machine_id
                   AND ps.schedule_status NOT IN ('DONE', 'CANCEL')
-                ORDER BY ps.plan_year ASC, ps.plan_month ASC, FIELD(pg.cycle_code, '1M', '3M', '6M', '1Y') ASC
+                ORDER BY ps.plan_year ASC, ps.plan_month ASC, FIELD(pg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y') ASC
                 LIMIT 1
             ) AS next_plan_month,
             (
@@ -145,7 +376,7 @@ try {
                 JOIN pm_programs pg ON pg.program_id = ps.program_id
                 WHERE pg.machine_id = m.machine_id
                   AND ps.schedule_status NOT IN ('DONE', 'CANCEL')
-                ORDER BY ps.plan_year ASC, ps.plan_month ASC, FIELD(pg.cycle_code, '1M', '3M', '6M', '1Y') ASC
+                ORDER BY ps.plan_year ASC, ps.plan_month ASC, FIELD(pg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y') ASC
                 LIMIT 1
             ) AS next_plan_cycle
         FROM machines m
@@ -168,6 +399,25 @@ try {
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $rows = $stmt->fetchAll();
+
+    if ($isAdmin && $editMachineId > 0) {
+        foreach ($rows as $row) {
+            if ((int) ($row['machine_id'] ?? 0) === $editMachineId) {
+                $editMachine = $row;
+                break;
+            }
+        }
+        if ($editMachine === null) {
+            $editMachineStmt = $pdo->prepare(
+                'SELECT machine_id, machine_code, machine_name, area, rank_code AS priority_level, pm_team, work_instruction_code
+                 FROM machines
+                 WHERE machine_id = :machine_id
+                   AND is_active = 1'
+            );
+            $editMachineStmt->execute(['machine_id' => $editMachineId]);
+            $editMachine = $editMachineStmt->fetch() ?: null;
+        }
+    }
 } catch (Throwable $e) {
     $error = $e->getMessage();
 }
@@ -219,11 +469,24 @@ function nextPlanLabel(?string $cycle, ?string $year, ?string $month): string
     return sprintf('%02d/%04d', $month, $year) . ' (' . $cycle . ')';
 }
 
-if (!in_array($filters['area'], $allowedAreas, true)) {
-    $filters['area'] = '';
-}
-if (!in_array($filters['priority'], $allowedPriorities, true)) {
-    $filters['priority'] = '';
+function calendaUrl(array $filters, array $extra = []): string
+{
+    $query = [
+        'q' => (string) ($filters['q'] ?? ''),
+        'area' => (string) ($filters['area'] ?? ''),
+        'priority' => (string) ($filters['priority'] ?? ''),
+        'cycle' => (string) ($filters['cycle'] ?? ''),
+    ];
+
+    foreach ($extra as $key => $value) {
+        if ($value === null || $value === '') {
+            unset($query[$key]);
+            continue;
+        }
+        $query[$key] = $value;
+    }
+
+    return 'calenda.php?' . http_build_query($query);
 }
 
 $sidebarCurrentNav = 'calenda';
@@ -232,13 +495,14 @@ $sidebarAccountPhoto = $accountPhoto;
 $sidebarAccountRole = $accountRole;
 $sidebarAccountInitial = $accountInitial;
 $sidebarCancelRequestCount = $cancelRequestCount;
+$priorityOptions = array_values(array_unique(array_filter(array_merge(['AA+', 'AA', 'A', 'B', 'C'], $allowedPriorities))));
 ?>
 <!doctype html>
 <html lang="th">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>รายการเครื่องจักร TEAM PM</title>
+    <title>PM TEAM MACHINE</title>
     <link rel="stylesheet" href="assets/css/calenda.css?v=<?= (int) filemtime(__DIR__ . '/assets/css/calenda.css') ?>">
 </head>
 <body>
@@ -252,8 +516,8 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                 <header class="hero">
                     <div class="hero-main">
                         <p class="eyebrow">ระบบงาน PM TEAM</p>
-                        <h1>รายการเครื่องจักร TEAM PM</h1>
-                        <p class="sub">แสดงรายชื่อเครื่องจักรจากโครงสร้างข้อมูลใหม่ พร้อมวันซ่อมล่าสุดและรอบซ่อมบำรุงครั้งถัดไป</p>
+                        <h1>PM TEAM MACHINE</h1>
+                        <p class="sub">แสดงรายชื่อเครื่องจักรที่ทีม PM ดูแลและวันซ่อมล่าสุดและรอบซ่อมบำรุงครั้งถัดไป</p>
                     </div>
                 </header>
 
@@ -264,6 +528,17 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                         <p>System error details are hidden on this page.</p>
                     </section>
                 <?php else: ?>
+                    <?php if ($adminActionSuccess !== null): ?>
+                        <section class="alert success">
+                            <p><?= h($adminActionSuccess) ?></p>
+                        </section>
+                    <?php endif; ?>
+                    <?php if ($adminActionError !== null): ?>
+                        <section class="alert error">
+                            <p><?= h($adminActionError) ?></p>
+                        </section>
+                    <?php endif; ?>
+
                     <section class="summary" id="calendar-updates">
                         <div class="metric">
                             <span>จำนวนเครื่องจักรทั้งหมด</span>
@@ -278,6 +553,120 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                             <strong>AA / A / B</strong>
                         </div>
                     </section>
+
+                    <?php if ($isAdmin && $editMachine !== null): ?>
+                        <section class="filters admin-tools">
+                            <h2 class="admin-title">จัดการรายการเครื่องจักร (Admin)</h2>
+                            <form method="post" class="admin-form">
+                                <input type="hidden" name="machine_action" value="update">
+                                <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                                <input type="hidden" name="machine_id" value="<?= (int) $editMachine['machine_id'] ?>">
+                                <input type="hidden" name="q" value="<?= h($filters['q']) ?>">
+                                <input type="hidden" name="area" value="<?= h($filters['area']) ?>">
+                                <input type="hidden" name="priority" value="<?= h($filters['priority']) ?>">
+                                <input type="hidden" name="cycle" value="<?= h($filters['cycle']) ?>">
+                                <h3>แก้ไขเครื่องจักร #<?= (int) $editMachine['machine_id'] ?></h3>
+                                <label>
+                                    <span>รหัสเครื่อง</span>
+                                    <input type="text" name="machine_code" maxlength="50" required value="<?= h((string) ($editMachine['machine_code'] ?? '')) ?>">
+                                </label>
+                                <label>
+                                    <span>ชื่อเครื่องจักร</span>
+                                    <input type="text" name="machine_name" maxlength="255" required value="<?= h((string) ($editMachine['machine_name'] ?? '')) ?>">
+                                </label>
+                                <label>
+                                    <span>พื้นที่</span>
+                                    <input type="text" name="area_name" maxlength="100" required value="<?= h((string) ($editMachine['area'] ?? '')) ?>">
+                                </label>
+                                <label>
+                                    <span>ความสำคัญ</span>
+                                    <select name="priority_level">
+                                        <option value="">-</option>
+                                        <?php foreach ($priorityOptions as $priorityOption): ?>
+                                            <option value="<?= h((string) $priorityOption) ?>"<?= (string) ($editMachine['priority_level'] ?? '') === (string) $priorityOption ? ' selected' : '' ?>><?= h((string) $priorityOption) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    <span>ทีม PM</span>
+                                    <input type="text" name="pm_team" maxlength="150" value="<?= h((string) ($editMachine['pm_team'] ?? '')) ?>">
+                                </label>
+                                <label>
+                                    <span>WI Code</span>
+                                    <input type="text" name="work_instruction_code" maxlength="100" value="<?= h((string) ($editMachine['work_instruction_code'] ?? '')) ?>">
+                                </label>
+                                <div class="filter-actions">
+                                    <button type="submit">บันทึกการแก้ไข</button>
+                                    <a href="<?= h(calendaUrl($filters)) ?>">ยกเลิก</a>
+                                </div>
+                            </form>
+                        </section>
+                    <?php endif; ?>
+
+                    <?php if ($isAdmin): ?>
+                        <div class="admin-modal" id="machine-create-modal" hidden>
+                            <div class="admin-modal-backdrop" data-modal-close></div>
+                            <div class="admin-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="machine-create-title">
+                                <div class="admin-modal-head">
+                                    <h3 id="machine-create-title">เพิ่มเครื่องจักร</h3>
+                                    <button type="button" class="admin-modal-close" data-modal-close aria-label="ปิด">&times;</button>
+                                </div>
+                                <form method="post" class="admin-form">
+                                    <input type="hidden" name="machine_action" value="create">
+                                    <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                                    <input type="hidden" name="q" value="<?= h($filters['q']) ?>">
+                                    <input type="hidden" name="area" value="<?= h($filters['area']) ?>">
+                                    <input type="hidden" name="priority" value="<?= h($filters['priority']) ?>">
+                                    <input type="hidden" name="cycle" value="<?= h($filters['cycle']) ?>">
+                                    <label>
+                                        <span>รหัสเครื่อง</span>
+                                        <input type="text" name="machine_code" maxlength="50" required>
+                                    </label>
+                                    <label>
+                                        <span>ชื่อเครื่องจักร</span>
+                                        <input type="text" name="machine_name" maxlength="255" required>
+                                    </label>
+                                    <label>
+                                        <span>พื้นที่</span>
+                                        <input type="text" name="area_name" maxlength="100" required>
+                                    </label>
+                                    <label>
+                                        <span>ความสำคัญ</span>
+                                        <select name="priority_level">
+                                            <option value="">-</option>
+                                            <?php foreach ($priorityOptions as $priorityOption): ?>
+                                                <option value="<?= h((string) $priorityOption) ?>"><?= h((string) $priorityOption) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </label>
+                                    <label>
+                                        <span>WI Code</span>
+                                        <input type="text" name="work_instruction_code" maxlength="100">
+                                    </label>
+                                    <fieldset class="month-picker">
+                                        <legend>เดือนที่จะมีการทำ PM</legend>
+                                        <p class="month-picker-help">กำหนดรอบ PM แยกแต่ละเดือน เช่น มกราคม = 3M, มิถุนายน = 6M</p>
+                                        <div class="month-cycle-grid">
+                                            <?php foreach ($monthNames as $monthNumber => $monthName): ?>
+                                                <label>
+                                                    <span><?= h($monthName) ?></span>
+                                                    <select name="month_cycles[<?= $monthNumber ?>]">
+                                                        <option value="">-</option>
+                                                        <?php foreach ($allowedCycles as $cycle): ?>
+                                                            <option value="<?= h($cycle) ?>"><?= h($cycle) ?></option>
+                                                        <?php endforeach; ?>
+                                                    </select>
+                                                </label>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </fieldset>
+                                    <div class="filter-actions">
+                                        <button type="submit">บันทึกการเพิ่ม</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    <?php endif; ?>
 
                     <section class="filters">
                         <form method="get" class="filter-form">
@@ -321,6 +710,9 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                             <div class="filter-actions">
                                 <button type="submit">ค้นหา/กรอง</button>
                                 <a href="calenda.php">ล้างค่า</a>
+                                <?php if ($isAdmin): ?>
+                                    <button type="button" class="admin-open-modal align-right" data-modal-target="machine-create-modal">เพิ่มเครื่องจักร</button>
+                                <?php endif; ?>
                             </div>
                         </form>
                     </section>
@@ -336,12 +728,15 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                     <th>ความสำคัญ</th>
                                     <th>ซ่อมล่าสุด</th>
                                     <th>กำหนดถัดไป</th>
+                                    <?php if ($isAdmin): ?>
+                                        <th>จัดการ</th>
+                                    <?php endif; ?>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if (count($rows) === 0): ?>
                                     <tr>
-                                        <td colspan="7" class="empty">ยังไม่พบข้อมูลในตาราง machines กรุณานำเข้าข้อมูลจาก Excel ก่อน</td>
+                                        <td colspan="<?= $isAdmin ? 8 : 7 ?>" class="empty">ยังไม่พบข้อมูลในตาราง machines กรุณานำเข้าข้อมูลจาก Excel ก่อน</td>
                                     </tr>
                                 <?php else: ?>
                                     <?php foreach ($rows as $idx => $row): ?>
@@ -354,6 +749,21 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                             <td><span class="chip <?= h($priorityClass) ?>"><?= h((string) ($row['priority_level'] ?? '-')) ?></span></td>
                                             <td><?= h(thaiDateLabel((string) ($row['last_maintenance_date'] ?? '-'))) ?></td>
                                             <td><?= h(nextPlanLabel((string) ($row['next_plan_cycle'] ?? ''), (string) ($row['next_plan_year'] ?? ''), (string) ($row['next_plan_month'] ?? ''))) ?></td>
+                                            <?php if ($isAdmin): ?>
+                                                <td class="row-actions">
+                                                    <a class="chip chip-area" href="<?= h(calendaUrl($filters, ['edit_machine_id' => (int) $row['machine_id']])) ?>">แก้ไข</a>
+                                                    <form method="post" class="inline-form" onsubmit="return confirm('ยืนยันการลบเครื่องจักรนี้?');">
+                                                        <input type="hidden" name="machine_action" value="delete">
+                                                        <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                                                        <input type="hidden" name="machine_id" value="<?= (int) $row['machine_id'] ?>">
+                                                        <input type="hidden" name="q" value="<?= h($filters['q']) ?>">
+                                                        <input type="hidden" name="area" value="<?= h($filters['area']) ?>">
+                                                        <input type="hidden" name="priority" value="<?= h($filters['priority']) ?>">
+                                                        <input type="hidden" name="cycle" value="<?= h($filters['cycle']) ?>">
+                                                        <button type="submit" class="chip chip-danger">ลบ</button>
+                                                    </form>
+                                                </td>
+                                            <?php endif; ?>
                                         </tr>
                                     <?php endforeach; ?>
                                 <?php endif; ?>
@@ -364,5 +774,57 @@ $sidebarCancelRequestCount = $cancelRequestCount;
             </section>
         </div>
     </main>
+    <?php if ($isAdmin): ?>
+        <script>
+            const adminModals = Array.from(document.querySelectorAll('.admin-modal'));
+            const openAdminModal = (modal) => {
+                if (!modal) {
+                    return;
+                }
+                modal.hidden = false;
+                document.body.classList.add('modal-open');
+            };
+            const closeAdminModal = (modal) => {
+                if (!modal) {
+                    return;
+                }
+                modal.hidden = true;
+                if (adminModals.every((item) => item.hidden)) {
+                    document.body.classList.remove('modal-open');
+                }
+            };
+
+            document.querySelectorAll('[data-modal-target]').forEach((button) => {
+                button.addEventListener('click', () => {
+                    const modalId = button.getAttribute('data-modal-target');
+                    openAdminModal(document.getElementById(modalId));
+                });
+            });
+
+            adminModals.forEach((modal) => {
+                modal.querySelectorAll('[data-modal-close]').forEach((element) => {
+                    element.addEventListener('click', () => closeAdminModal(modal));
+                });
+            });
+
+            document.addEventListener('keydown', (event) => {
+                if (event.key !== 'Escape') {
+                    return;
+                }
+                adminModals.forEach((modal) => {
+                    if (!modal.hidden) {
+                        closeAdminModal(modal);
+                    }
+                });
+            });
+
+            const shouldOpenCreateModal = <?= $openCreateModal ? 'true' : 'false' ?>;
+            if (shouldOpenCreateModal) {
+                openAdminModal(document.getElementById('machine-create-modal'));
+            }
+        </script>
+    <?php endif; ?>
 </body>
 </html>
+
+

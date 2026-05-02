@@ -88,7 +88,7 @@ $sidebarAccountInitial = $accountInitial;
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>จัดการผู้ใช้งาน</title>
+    <title>USER MANAGEMENT</title>
     <link rel="stylesheet" href="assets/css/user_management.css?v=<?= (int) filemtime(__DIR__ . '/assets/css/user_management.css') ?>">
 </head>
 <body>
@@ -103,7 +103,7 @@ $sidebarAccountInitial = $accountInitial;
             <header class="hero">
                 <div class="hero-main">
                     <p class="eyebrow">ADMIN CONSOLE</p>
-                    <h1>จัดการผู้ใช้งาน</h1>
+                    <h1>USER MANAGEMENT</h1>
                     <p class="sub">เพิ่มบัญชีใหม่ ปรับสิทธิ์การใช้งาน และดูแลความปลอดภัยของทีม PM</p>
                 </div>
             </header>
@@ -193,3 +193,5 @@ $sidebarAccountInitial = $accountInitial;
 </main>
 </body>
 </html>
+
+

@@ -439,7 +439,7 @@ body {
 .kpi-grid {
     margin: 0 0 1.25rem;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 1rem;
     align-items: stretch;
 }
@@ -472,6 +472,7 @@ body {
     font-size: 1.7rem;
     line-height: 1.08;
     color: #7f1d1d;
+    text-align: center;
 }
 
 .kpi-card small {
@@ -555,6 +556,7 @@ body {
     margin-top: 0.8rem;
     font-size: 2rem;
     line-height: 1;
+    text-align: center;
 }
 
 .status-card-pending strong {

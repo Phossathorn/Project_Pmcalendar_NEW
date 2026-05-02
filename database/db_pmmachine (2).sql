@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Apr 25, 2026 at 09:12 PM
+-- Generation Time: May 02, 2026 at 11:31 PM
 -- Server version: 10.4.32-MariaDB
 -- PHP Version: 8.2.12
 
@@ -60,7 +60,40 @@ INSERT INTO `activity_logs` (`log_id`, `event_type`, `status`, `action_title`, `
 (11, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-04-25 16:28:33'),
 (12, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'leader', '', '', '', NULL, NULL, '', '2026-04-25 16:28:38'),
 (13, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'leader', '', '', '', NULL, NULL, '', '2026-04-25 18:44:43'),
-(14, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-04-25 18:44:48');
+(14, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-04-25 18:44:48'),
+(15, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-04-26 08:28:00'),
+(16, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-04-26 12:36:54'),
+(17, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'tech01', 'ช่าง1', '', '', NULL, NULL, '', '2026-04-26 12:36:58'),
+(18, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'tech01', 'ช่าง1', '', '', NULL, NULL, '', '2026-04-26 12:38:07'),
+(19, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'manager', '', '', '', NULL, NULL, '', '2026-04-26 12:38:12'),
+(20, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'manager', '', '', '', NULL, NULL, '', '2026-04-26 12:41:22'),
+(21, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-04-26 12:41:31'),
+(22, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-04-26 14:32:08'),
+(23, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'manager', '', '', '', NULL, NULL, '', '2026-04-26 14:32:14'),
+(24, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'manager', '', '', '', NULL, NULL, '', '2026-04-26 14:36:53'),
+(25, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'tech01', 'ช่าง1', '', '', NULL, NULL, '', '2026-04-26 14:37:16'),
+(26, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'tech01', 'ช่าง1', '', '', NULL, NULL, '', '2026-04-26 14:50:31'),
+(27, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'tech01', 'ช่าง1', '', '', NULL, NULL, '', '2026-04-26 14:50:35'),
+(28, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'tech01', 'ช่าง1', '', '', NULL, NULL, '', '2026-04-26 16:42:20'),
+(29, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'manager', '', '', '', NULL, NULL, '', '2026-04-26 16:42:24'),
+(30, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'manager', '', '', '', NULL, NULL, '', '2026-04-26 16:50:35'),
+(31, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-04-26 16:50:42'),
+(32, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-05-02 17:54:03'),
+(33, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-05-02 18:07:27'),
+(34, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-05-02 20:18:22'),
+(35, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'tech01', 'ช่าง1', '', '', NULL, NULL, '', '2026-05-02 20:18:26'),
+(36, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'tech01', 'ช่าง1', '', '', NULL, NULL, '', '2026-05-02 20:40:14'),
+(37, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-05-02 20:40:18'),
+(38, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-05-02 21:05:58'),
+(39, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'manager', '', '', '', NULL, NULL, '', '2026-05-02 21:06:05'),
+(40, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'manager', '', '', '', NULL, NULL, '', '2026-05-02 21:19:53'),
+(41, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'tech01', 'ช่าง1', '', '', NULL, NULL, '', '2026-05-02 21:19:57'),
+(42, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'tech01', 'ช่าง1', '', '', NULL, NULL, '', '2026-05-02 21:20:04'),
+(43, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-05-02 21:20:13'),
+(44, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-05-02 21:28:03'),
+(45, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'manager', '', '', '', NULL, NULL, '', '2026-05-02 21:28:06'),
+(46, 'AUTH', 'LOGOUT', 'ออกจากระบบ', 'manager', '', '', '', NULL, NULL, '', '2026-05-02 21:28:15'),
+(47, 'AUTH', 'LOGIN', 'เข้าสู่ระบบ', 'admin', 'Phossathorn', '', '', NULL, NULL, '', '2026-05-02 21:28:20');
 
 -- --------------------------------------------------------
 
@@ -776,13 +809,42 @@ INSERT INTO `pm_checklist_items` (`checklist_id`, `title`, `sort_order`, `is_act
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `pm_live_chat_messages`
+--
+
+CREATE TABLE `pm_live_chat_messages` (
+  `message_id` bigint(20) UNSIGNED NOT NULL,
+  `room_key` varchar(160) NOT NULL DEFAULT '',
+  `sender_username` varchar(120) NOT NULL,
+  `sender_display_name` varchar(180) NOT NULL DEFAULT '',
+  `sender_role` varchar(60) NOT NULL DEFAULT '',
+  `message_text` text NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Dumping data for table `pm_live_chat_messages`
+--
+
+INSERT INTO `pm_live_chat_messages` (`message_id`, `room_key`, `sender_username`, `sender_display_name`, `sender_role`, `message_text`, `created_at`) VALUES
+(1, 'user:tech01', 'tech01', 'ช่าง1', 'Technician', 'สวัสดีครับ', '2026-05-02 20:33:43'),
+(2, 'user:tech01', 'tech01', 'ช่าง1', 'Technician', 'สวัสดีครับ', '2026-05-02 20:34:31'),
+(3, 'user:tech01', 'tech01', 'ช่าง1', 'Technician', 'สวัสดีครับ', '2026-05-02 20:35:07'),
+(4, 'user:tech01', 'tech01', 'ช่าง1', 'Technician', 'สอบถามเรื่องเครื่องจักรหน่อยครับ', '2026-05-02 20:35:23'),
+(5, 'user:tech01', 'admin', 'Phossathorn', 'admin', 'ครับ', '2026-05-02 21:05:54'),
+(6, 'user:manager', 'manager', '', 'Manager', 'สอบถามหน่อยครับ', '2026-05-02 21:06:16'),
+(7, 'user:manager', 'manager', '', 'Manager', 'สวัสดีครับ', '2026-05-02 21:28:12');
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `pm_programs`
 --
 
 CREATE TABLE `pm_programs` (
   `program_id` bigint(20) UNSIGNED NOT NULL,
   `machine_id` bigint(20) UNSIGNED NOT NULL,
-  `cycle_code` enum('1M','3M','6M','1Y') NOT NULL,
+  `cycle_code` enum('1M','2M','3M','6M','1Y','2Y') NOT NULL,
   `interval_months` tinyint(3) UNSIGNED NOT NULL,
   `program_label` varchar(50) DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
@@ -3888,6 +3950,22 @@ INSERT INTO `pm_schedules` (`schedule_id`, `program_id`, `plan_year`, `plan_mont
 (1247, 311, 2026, 6, '2026-06-15', 'PLANNED', 'SYSTEM_GENERATED', '2026-03-23 20:04:06', '2026-03-23 20:04:06'),
 (1248, 311, 2026, 12, '2026-12-15', 'PLANNED', 'SYSTEM_GENERATED', '2026-03-23 20:04:06', '2026-03-23 20:04:06');
 
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `pm_task_messages`
+--
+
+CREATE TABLE `pm_task_messages` (
+  `message_id` bigint(20) UNSIGNED NOT NULL,
+  `schedule_id` bigint(20) UNSIGNED NOT NULL,
+  `sender_username` varchar(120) NOT NULL,
+  `sender_display_name` varchar(180) NOT NULL DEFAULT '',
+  `sender_role` varchar(60) NOT NULL DEFAULT '',
+  `message_text` text NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
 --
 -- Indexes for dumped tables
 --
@@ -3934,6 +4012,15 @@ ALTER TABLE `pm_checklist_items`
   ADD PRIMARY KEY (`checklist_id`);
 
 --
+-- Indexes for table `pm_live_chat_messages`
+--
+ALTER TABLE `pm_live_chat_messages`
+  ADD PRIMARY KEY (`message_id`),
+  ADD KEY `idx_live_chat_created_at` (`created_at`),
+  ADD KEY `idx_live_chat_sender` (`sender_username`),
+  ADD KEY `idx_live_chat_room_created` (`room_key`,`created_at`);
+
+--
 -- Indexes for table `pm_programs`
 --
 ALTER TABLE `pm_programs`
@@ -3969,6 +4056,14 @@ ALTER TABLE `pm_schedules`
   ADD KEY `idx_schedules_status` (`schedule_status`);
 
 --
+-- Indexes for table `pm_task_messages`
+--
+ALTER TABLE `pm_task_messages`
+  ADD PRIMARY KEY (`message_id`),
+  ADD KEY `idx_task_messages_schedule` (`schedule_id`),
+  ADD KEY `idx_task_messages_created_at` (`created_at`);
+
+--
 -- AUTO_INCREMENT for dumped tables
 --
 
@@ -3976,7 +4071,7 @@ ALTER TABLE `pm_schedules`
 -- AUTO_INCREMENT for table `activity_logs`
 --
 ALTER TABLE `activity_logs`
-  MODIFY `log_id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=15;
+  MODIFY `log_id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=48;
 
 --
 -- AUTO_INCREMENT for table `machines`
@@ -4003,6 +4098,12 @@ ALTER TABLE `pm_checklist_items`
   MODIFY `checklist_id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
 
 --
+-- AUTO_INCREMENT for table `pm_live_chat_messages`
+--
+ALTER TABLE `pm_live_chat_messages`
+  MODIFY `message_id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=8;
+
+--
 -- AUTO_INCREMENT for table `pm_programs`
 --
 ALTER TABLE `pm_programs`
@@ -4025,6 +4126,12 @@ ALTER TABLE `pm_records_v2`
 --
 ALTER TABLE `pm_schedules`
   MODIFY `schedule_id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `pm_task_messages`
+--
+ALTER TABLE `pm_task_messages`
+  MODIFY `message_id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- Constraints for dumped tables

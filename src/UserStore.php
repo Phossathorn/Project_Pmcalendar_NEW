@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 final class UserStore
 {
-    public const ROLES = ['Technician', 'admin', 'Manager', 'Leader'];
+    public const ROLES = ['Technician', 'admin', 'Manager'];
 
     private const DEFAULT_ADMIN_USERNAME = 'admin';
     private const DEFAULT_ADMIN_PASSWORD = '1234';

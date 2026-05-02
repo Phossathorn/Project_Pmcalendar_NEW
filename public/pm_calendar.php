@@ -35,7 +35,7 @@ $cancelRequestCount = 0;
 $availableYears = [];
 $allowedAreas = [];
 $allowedPriorities = [];
-$allowedCycles = ['1Y', '6M', '3M', '1M'];
+$allowedCycles = ['1M', '2M', '3M', '6M', '1Y', '2Y'];
 
 $monthNames = [
     1 => 'มกราคม', 2 => 'กุมภาพันธ์', 3 => 'มีนาคม', 4 => 'เมษายน',
@@ -158,10 +158,10 @@ try {
                      OR (
                             ns.plan_year = s.plan_year
                         AND ns.plan_month = s.plan_month
-                        AND FIELD(npg.cycle_code, '1M', '3M', '6M', '1Y') > FIELD(pg.cycle_code, '1M', '3M', '6M', '1Y')
+                        AND FIELD(npg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y') > FIELD(pg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y')
                      )
                   )
-                ORDER BY ns.plan_year ASC, ns.plan_month ASC, FIELD(npg.cycle_code, '1M', '3M', '6M', '1Y') ASC
+                ORDER BY ns.plan_year ASC, ns.plan_month ASC, FIELD(npg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y') ASC
                 LIMIT 1
             ) AS next_plan_year,
             (
@@ -175,10 +175,10 @@ try {
                      OR (
                             ns.plan_year = s.plan_year
                         AND ns.plan_month = s.plan_month
-                        AND FIELD(npg.cycle_code, '1M', '3M', '6M', '1Y') > FIELD(pg.cycle_code, '1M', '3M', '6M', '1Y')
+                        AND FIELD(npg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y') > FIELD(pg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y')
                      )
                   )
-                ORDER BY ns.plan_year ASC, ns.plan_month ASC, FIELD(npg.cycle_code, '1M', '3M', '6M', '1Y') ASC
+                ORDER BY ns.plan_year ASC, ns.plan_month ASC, FIELD(npg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y') ASC
                 LIMIT 1
             ) AS next_plan_month,
             (
@@ -192,10 +192,10 @@ try {
                      OR (
                             ns.plan_year = s.plan_year
                         AND ns.plan_month = s.plan_month
-                        AND FIELD(npg.cycle_code, '1M', '3M', '6M', '1Y') > FIELD(pg.cycle_code, '1M', '3M', '6M', '1Y')
+                        AND FIELD(npg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y') > FIELD(pg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y')
                      )
                   )
-                ORDER BY ns.plan_year ASC, ns.plan_month ASC, FIELD(npg.cycle_code, '1M', '3M', '6M', '1Y') ASC
+                ORDER BY ns.plan_year ASC, ns.plan_month ASC, FIELD(npg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y') ASC
                 LIMIT 1
             ) AS next_plan_cycle
         FROM pm_schedules s
@@ -218,7 +218,7 @@ try {
                 ELSE 6
             END,
             m.machine_code ASC,
-            FIELD(pg.cycle_code, '1M', '3M', '6M', '1Y')
+            FIELD(pg.cycle_code, '1M', '2M', '3M', '6M', '1Y', '2Y')
     SQL;
 
     $stmt = $pdo->prepare($sql);
@@ -265,9 +265,11 @@ function thaiDateLabel(?string $dateValue): string
 function cycleLabel(string $cycle): string
 {
     return match ($cycle) {
+        '2Y' => 'ทุก 2 ปี',
         '1Y' => 'ทุก 1 ปี',
         '6M' => 'ทุก 6 เดือน',
         '3M' => 'ทุก 3 เดือน',
+        '2M' => 'ทุก 2 เดือน',
         '1M' => 'ทุก 1 เดือน',
         default => $cycle,
     };
@@ -329,9 +331,11 @@ function nextPlanLabel(
     $currentMonth = (int) $currentMonth;
     $stepByCycle = [
         '1M' => 1,
+        '2M' => 2,
         '3M' => 3,
         '6M' => 6,
         '1Y' => 12,
+        '2Y' => 24,
     ];
     $step = $stepByCycle[$currentCycle] ?? 0;
 
@@ -403,7 +407,7 @@ if ($exportFormat !== '' && $error === null) {
         $baseFileName .= '_' . sprintf('%02d', $filters['month']);
     }
 
-    $headerRow = ['ลำดับ', 'เดือน', 'รหัสเครื่อง', 'ชื่อเครื่องจักร', 'พื้นที่', 'ความสำคัญ', 'รอบ PM เดือนนี้', 'ซ่อมล่าสุด', 'แผนงานถัดไปของเครื่อง', 'สถานะ'];
+    $headerRow = ['ลำดับ', 'เดือน', 'รหัสเครื่อง', 'ชื่อเครื่องจักร', 'พื้นที่', 'ความสำคัญ', 'รอบ PM เดือนนี้', 'สถานะ'];
     $exportRows = [];
     foreach ($rows as $idx => $row) {
         $exportRows[] = [
@@ -414,15 +418,6 @@ if ($exportFormat !== '' && $error === null) {
             (string) $row['area'],
             (string) ($row['priority_level'] ?? '-'),
             (string) $row['planned_cycle'],
-            thaiDateLabel((string) ($row['last_maintenance_date'] ?? '-')),
-            nextPlanLabel(
-                (string) ($row['next_plan_cycle'] ?? ''),
-                (string) ($row['next_plan_year'] ?? ''),
-                (string) ($row['next_plan_month'] ?? ''),
-                (string) ($row['planned_cycle'] ?? ''),
-                (string) ($row['plan_year'] ?? ''),
-                (string) ($row['plan_month'] ?? '')
-            ),
             scheduleStatusLabel((string) ($row['status'] ?? '')),
         ];
     }
@@ -511,7 +506,7 @@ if ($exportFormat !== '' && $error === null) {
 <html lang="th">
 <head>
     <meta charset="utf-8">
-    <title>PM Calendar PDF</title>
+    <title>PM CALENDAR PDF</title>
     <style>
         @page {
             size: A4 landscape;
@@ -581,7 +576,7 @@ if ($exportFormat !== '' && $error === null) {
                 <tr>
                     <?php foreach ($exportRow as $cellIndex => $cell): ?>
                         <td>
-                            <?php if ($cellIndex === 9): ?>
+                            <?php if ($cellIndex === 7): ?>
                                 <?php
                                 $statusClass = match ((string) $cell) {
                                     'DONE', 'ซ่อมบำรุงเรียบร้อย' => 'done',
@@ -622,7 +617,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>PM Calendar</title>
+    <title>PM CALENDAR</title>
     <link rel="stylesheet" href="assets/css/calenda.css?v=<?= (int) filemtime(__DIR__ . '/assets/css/calenda.css') ?>">
 </head>
 <body>
@@ -637,8 +632,8 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                 <header class="hero">
                     <div class="hero-main">
                         <p class="eyebrow">ระบบงาน PM TEAM</p>
-                        <h1>PM Calendar</h1>
-                        <p class="sub">ปฏิทินแผน PM รายเดือนจากโครงสร้างข้อมูลใหม่ แยกรอบ PM ตามจริงของแต่ละเครื่องจักร และแสดงงานถัดไปของเครื่อง</p>
+                        <h1>PM CALENDAR</h1>
+                        <p class="sub">ปฏิทินแผน PM รายเดือนตามรอบการซ่อมบำรุง</p>
                     </div>
                 </header>
 
@@ -756,8 +751,6 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                     <th>พื้นที่</th>
                                     <th>ความสำคัญ</th>
                                     <th>รอบ PM เดือนนี้</th>
-                                    <th>ซ่อมล่าสุด</th>
-                                    <th class="next-cycle-col">แผนงานถัดไปของเครื่อง</th>
                                     <th>สถานะ</th>
                                     <th>จัดการ</th>
                                 </tr>
@@ -765,7 +758,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                             <tbody>
                                 <?php if (count($rows) === 0): ?>
                                     <tr>
-                                        <td colspan="11" class="empty">ยังไม่พบข้อมูล PM Calendar ที่ตรงเงื่อนไข</td>
+                                        <td colspan="9" class="empty">ยังไม่พบข้อมูล PM Calendar ที่ตรงเงื่อนไข</td>
                                     </tr>
                                 <?php else: ?>
                                     <?php foreach ($rows as $idx => $row): ?>
@@ -778,19 +771,10 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                             <td><span class="chip chip-area"><?= h((string) $row['area']) ?></span></td>
                                             <td><span class="chip <?= h($priorityClass) ?>"><?= h((string) ($row['priority_level'] ?? '-')) ?></span></td>
                                             <td><?= h((string) $row['planned_cycle']) ?></td>
-                                            <td><?= h(thaiDateLabel((string) ($row['last_maintenance_date'] ?? '-'))) ?></td>
-                                            <td class="next-cycle-col"><?= h(nextPlanLabel(
-                                                (string) ($row['next_plan_cycle'] ?? ''),
-                                                (string) ($row['next_plan_year'] ?? ''),
-                                                (string) ($row['next_plan_month'] ?? ''),
-                                                (string) ($row['planned_cycle'] ?? ''),
-                                                (string) ($row['plan_year'] ?? ''),
-                                                (string) ($row['plan_month'] ?? '')
-                                            )) ?></td>
                                             <td><?= h(scheduleStatusLabel((string) ($row['status'] ?? ''))) ?></td>
                                             <td>
-                                                <a class="chip chip-area" href="pm_task.php?schedule_id=<?= (int) $row['schedule_id'] ?><?= in_array($accountRole, ['Manager', 'Leader'], true) ? '&view=1' : '' ?>">
-                                                    <?= in_array($accountRole, ['Manager', 'Leader'], true) ? 'ดูงาน' : 'บันทึกงาน' ?>
+                                                <a class="chip chip-area" href="pm_task.php?schedule_id=<?= (int) $row['schedule_id'] ?><?= $accountRole === 'Manager' ? '&view=1' : '' ?>">
+                                                    <?= $accountRole === 'Manager' ? 'ดูงาน' : 'บันทึกงาน' ?>
                                                 </a>
                                             </td>
                                         </tr>
@@ -805,3 +789,4 @@ $sidebarCancelRequestCount = $cancelRequestCount;
     </main>
 </body>
 </html>
+

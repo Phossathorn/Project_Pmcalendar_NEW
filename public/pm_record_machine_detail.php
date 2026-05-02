@@ -296,7 +296,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                                             <td><?= h($checkText) ?></td>
                                             <td><?= h((string) ($row['issue_detail'] ?? '')) ?></td>
                                             <td>
-                                                <?php if (in_array($accountRole, ['Manager', 'Leader'], true)): ?>
+                                                <?php if ($accountRole === 'Manager'): ?>
                                                     <a class="chip chip-area" href="pm_task.php?schedule_id=<?= (int) $row['schedule_id'] ?>&record_id=<?= (int) $row['record_id'] ?>&view=1">ดู</a>
                                                 <?php else: ?>
                                                     <a class="chip chip-area" href="pm_task.php?schedule_id=<?= (int) $row['schedule_id'] ?>&record_id=<?= (int) $row['record_id'] ?>">เปิด</a>

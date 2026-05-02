@@ -20,13 +20,6 @@
             "role": "Technician",
             "display_name": "ช่าง1",
             "avatar_url": ""
-        },
-        {
-            "username": "leader",
-            "password_hash": "$2y$10$AFl9rp6xleJUC5.gUSylmu53PPgZaDIPu378MAzombwvj27bI3FqK",
-            "role": "Leader",
-            "display_name": "",
-            "avatar_url": ""
         }
     ]
 }

@@ -159,7 +159,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>แจ้งเตือนยกเลิก</title>
+    <title>CANCEL WORK</title>
     <link rel="stylesheet" href="assets/css/calenda.css?v=<?= (int) filemtime(__DIR__ . '/assets/css/calenda.css') ?>">
 </head>
 <body>
@@ -174,7 +174,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                 <header class="hero">
                     <div class="hero-main">
                         <p class="eyebrow">ADMIN REVIEW</p>
-                        <h1>แจ้งเตือนยกเลิก</h1>
+                        <h1>CANCEL WORK</h1>
                         <p class="sub">รวมรายการที่ช่างส่งคำขอยกเลิกไว้ให้ admin ตรวจสอบ ก่อนเข้าไปอนุมัติหรือลบต่อในหน้า PM Task</p>
                     </div>
                 </header>
@@ -267,3 +267,5 @@ $sidebarCancelRequestCount = $cancelRequestCount;
     </main>
 </body>
 </html>
+
+

@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 session_start();
@@ -17,10 +16,7 @@ if ($accountRole === '') {
     $accountRole = $user['role'] ?? 'Technician';
     $_SESSION['role'] = $accountRole;
 }
-if ($accountRole === 'Technician') {
-    header('Location: pm_calendar.php');
-    exit;
-}
+
 $accountInitial = 'U';
 if (preg_match('/[\p{L}\p{N}]/u', $accountName, $m) === 1) {
     $accountInitial = strtoupper((string) $m[0]);
@@ -35,9 +31,11 @@ $dbPass = '';
 $error = null;
 $monthlyRate = array_fill(1, 12, null);
 $monthlyMachineCount = array_fill(1, 12, null);
+$monthlyDoneCount = array_fill(1, 12, null);
 $annualCompleteRate = [];
 $availableYears = [];
 $cancelRequestCount = 0;
+$totalMachines = 0;
 $statusInsights = [
     'PENDING' => [
         'label' => 'รอดำเนินการ',
@@ -182,6 +180,19 @@ try {
         $dateParams['to_date'] = $toDate->format('Y-m-d');
     }
 
+    $totalMachinesSql = "SELECT COUNT(DISTINCT pg.machine_id)
+        FROM pm_schedules s
+        JOIN pm_programs pg ON pg.program_id = s.program_id
+        WHERE s.plan_year = :year{$dateSql}";
+    $totalMachinesParams = array_merge(['year' => $filterYear], $dateParams);
+    if ($filterMonth > 0) {
+        $totalMachinesSql .= ' AND s.plan_month = :month';
+        $totalMachinesParams['month'] = $filterMonth;
+    }
+    $totalMachinesStmt = $pdo->prepare($totalMachinesSql);
+    $totalMachinesStmt->execute($totalMachinesParams);
+    $totalMachines = (int) $totalMachinesStmt->fetchColumn();
+
     $monthlyStmt = $pdo->prepare(
         "SELECT
             COUNT(*) AS total_tasks,
@@ -220,6 +231,7 @@ try {
         $planned = (int) ($monthlyRow['total_tasks'] ?? 0);
         $done = (int) ($monthlyRow['done_tasks'] ?? 0);
         $monthlyMachineCount[$m] = (int) ($monthlyRow['total_machines'] ?? 0);
+        $monthlyDoneCount[$m] = $done;
         $monthlyRate[$m] = $planned > 0 ? round(($done / $planned) * 100, 1) : 0.0;
     }
 
@@ -290,18 +302,12 @@ try {
 }
 
 $visibleRates = array_values(array_filter($monthlyRate, static fn($v): bool => $v !== null));
-$totalPlanned = array_sum(array_map(static fn($v): int => $v === null ? 0 : (int) $v, $monthlyMachineCount));
+$totalPlanned = $totalMachines;
 $avgRate = count($visibleRates) > 0 ? round(array_sum($visibleRates) / count($visibleRates), 1) : 0.0;
-$peakMonth = '-';
-if (count($visibleRates) > 0) {
-    $maxRate = max($visibleRates);
-    foreach ($monthlyRate as $m => $rate) {
-        if ($rate !== null && (float) $rate === (float) $maxRate) {
-            $peakMonth = monthLabel((int) $m, $monthNames);
-            break;
-        }
-    }
-}
+$activePmMonthNumber = $filterMonth > 0 ? $filterMonth : (int) $today->format('n');
+$activePmMonth = monthLabel($activePmMonthNumber, $monthNames);
+$activePmMonthNote = $filterMonth > 0 ? 'จากตัวกรองเดือนแผนที่เลือก' : 'อ้างอิงจากเดือนปัจจุบัน';
+$activePmDoneCount = (int) ($monthlyDoneCount[$activePmMonthNumber] ?? 0);
 
 $chartData = [
     'monthly' => [
@@ -330,7 +336,7 @@ $sidebarCancelRequestCount = $cancelRequestCount;
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>แดชบอร์ด PM</title>
+    <title>DASHBOARD</title>
     <link rel="stylesheet" href="assets/css/dashboard.css?v=<?= (int) filemtime(__DIR__ . '/assets/css/dashboard.css') ?>">
 </head>
 <body>
@@ -343,8 +349,8 @@ $sidebarCancelRequestCount = $cancelRequestCount;
         <section class="content-area">
             <header class="hero">
                 <p class="eyebrow">PM TEAM</p>
-                <h1>แดชบอร์ดติดตามแผน PM</h1>
-                <p class="sub">สรุปจำนวนเครื่องจักรและอัตราการปิดงานรายเดือนจากโครงสร้างข้อมูล PM ใหม่</p>
+                <h1>DASHBOARD</h1>
+                <p class="sub">สรุปข้อมูลแผนการ PM ประจำเดือน/ปี ของเครื่องจักรที่ทีม PM ดูแล</p>
             </header>
 
             <?php if ($error !== null): ?>
@@ -395,9 +401,9 @@ $sidebarCancelRequestCount = $cancelRequestCount;
 
                 <section class="kpi-grid">
                     <article class="kpi-card kpi-card-primary">
-                        <span>จำนวนเครื่องจักรตามแผนปี <?= $filterYear ?></span>
+                        <span>จำนวนเครื่องจักร (ปี <?= $filterYear ?>)</span>
                         <strong><?= $totalPlanned ?></strong>
-                        <small>รวมตามตัวกรองที่เลือกในปีนี้</small>
+                        <small>นับเครื่องไม่ซ้ำตามตัวกรองที่เลือก</small>
                     </article>
                     <article class="kpi-card">
                         <span>อัตราปิดงานเฉลี่ย</span>
@@ -405,9 +411,14 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                         <small>เฉลี่ยเฉพาะเดือนที่มีข้อมูล</small>
                     </article>
                     <article class="kpi-card">
-                        <span>เดือนที่ผลงานสูงสุด</span>
-                        <strong><?= h($peakMonth) ?></strong>
-                        <small>ดูจากอัตราปิดงานรายเดือน</small>
+                        <span>เดือนที่กำลัง PM</span>
+                        <strong><?= h($activePmMonth) ?></strong>
+                        <small><?= h($activePmMonthNote) ?></small>
+                    </article>
+                    <article class="kpi-card">
+                        <span>จำนวนที่ทำไปแล้ว</span>
+                        <strong><?= $activePmDoneCount ?></strong>
+                        <small>งานที่ปิดแล้วในเดือนที่กำลัง PM</small>
                     </article>
                     <?php foreach ($statusInsights as $statusCode => $statusMeta): ?>
                         <?php
@@ -417,7 +428,6 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                             <div class="status-card-head">
                                 <div>
                                     <span class="status-card-label"><?= h($statusMeta['label']) ?></span>
-                                    <p><?= h($statusMeta['description']) ?></p>
                                 </div>
                                 <button type="button" class="status-card-link" data-modal-target="status-modal-<?= h($statusCode) ?>">ดูรายการ</button>
                             </div>

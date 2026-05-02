@@ -320,12 +320,6 @@ $sidebarCancelRequestCount = $cancelRequestCount;
                             <p>ระบบอัปเดตสถานะแผน PM ให้ตามข้อมูลล่าสุดแล้ว</p>
                         </section>
                     <?php endif; ?>
-                    <?php if ($accountRole === 'admin' && $cancelRequestCount > 0): ?>
-                        <section class="alert error">
-                            <h2>มีคำขอยกเลิกรออนุมัติ <?= $cancelRequestCount ?> รายการ</h2>
-                            <p><a href="cancel_requests.php">เปิดดูหน้าจัดการคำขอยกเลิก</a></p>
-                        </section>
-                    <?php endif; ?>
                     <section class="filters" style="margin-bottom:16px;">
                         <div class="filter-actions record-status-links">
                             <a class="<?= $statusFilter === '' ? 'is-active' : '' ?>" href="pm_record.php?year=<?= $year ?>&month=<?= $month ?>&q=<?= urlencode($q) ?>&area=<?= urlencode($area) ?>&priority=<?= urlencode($priority) ?>">ทั้งหมด <?= $statusSummary['ALL'] ?></a>
@@ -447,3 +441,4 @@ $sidebarCancelRequestCount = $cancelRequestCount;
     </main>
 </body>
 </html>
+
